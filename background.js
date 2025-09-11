@@ -6,7 +6,8 @@ chrome.action.onClicked.addListener((tab) => {
       "locatorBuilder.js",
       "overlay.js",
       "ui.js",
-      "locator.js"
+      "locator.js",
+      "NameGenerator.js"
     ]
   });
 });

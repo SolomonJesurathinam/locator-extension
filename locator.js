@@ -18,8 +18,8 @@
     e.preventDefault();
     e.stopPropagation();
 
-    // overlay is already showing from mousemove
-    const snippets = LocatorBuilder.buildPOM(e.target);
+    const pageName = window.__pageNameInput ? window.__pageNameInput.value : null;
+    const snippets = LocatorBuilder.buildPOM(e.target, pageName);
     LocatorUI.addLocator(snippets);
   }, true);
 

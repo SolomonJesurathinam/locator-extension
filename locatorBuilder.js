@@ -171,7 +171,7 @@ window.LocatorBuilder = (function () {
   }
 
   // === Build POM Snippet with both XPath + CSS ===
-  function buildPOM(el) {
+  function buildPOM(el, pageName = null) {
     let xpath = getBestLocator(el);
     let css = getBestCss(el);
 
@@ -179,7 +179,8 @@ window.LocatorBuilder = (function () {
     if (!isUniqueXpath(xpath)) xpath = buildXPathImproved(el);
     if (!isUniqueCss(css)) css = buildCssPath(el);
 
-    let varName = Utils.toCamelCase(el.tagName + "_" + Utils.getNameHint(el));
+    // === NEW: call NameGenerator ===
+    let varName = NameGenerator.generateName(xpath, css, pageName);
 
     // === build list locators (for siblings of same tag) ===
     let listXpath = null;

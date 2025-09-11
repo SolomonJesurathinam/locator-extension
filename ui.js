@@ -38,6 +38,7 @@ window.LocatorUI = (function () {
     panel.style.cursor = "default";
     panel.style.pointerEvents = "auto";
 
+
     // Stop event leakage in BUBBLE phase (not capture). This prevents clicks
     // inside the panel from reaching the document click handler (which must be in bubble).
     ["mousedown", "mouseup", "click", "dblclick", "contextmenu"].forEach(evt =>
@@ -90,6 +91,10 @@ window.LocatorUI = (function () {
 
     clearBtn.addEventListener("click", () => {
       locatorListEl.innerHTML = "";
+      // ✅ also clear Page Name input
+        if (window.__pageNameInput) {
+          window.__pageNameInput.value = "";
+        }
       showToast("Cleared");
     });
 
@@ -146,6 +151,22 @@ window.LocatorUI = (function () {
     controls.appendChild(closeBtn);
 
     panel.appendChild(controls);
+
+    // === Page Name input ===
+      const pageNameInput = document.createElement("input");
+      pageNameInput.placeholder = "Optional: Enter Page Name";
+      pageNameInput.style.width = "100%";
+      pageNameInput.style.marginBottom = "8px";
+      pageNameInput.style.padding = "4px";
+      pageNameInput.style.borderRadius = "4px";
+      pageNameInput.style.border = "1px solid #444";
+      pageNameInput.style.background = "#222";
+      pageNameInput.style.color = "#fff";
+
+      panel.appendChild(pageNameInput);
+
+      // ✅ Save globally so locator.js can read it later
+      window.__pageNameInput = pageNameInput;
 
     // locator container
     locatorListEl = document.createElement("div");
