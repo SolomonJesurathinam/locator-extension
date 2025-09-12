@@ -39,7 +39,6 @@ window.LocatorUI = (function () {
     panel.style.pointerEvents = "auto";
 
 
-    // Stop event leakage in BUBBLE phase (not capture). This prevents clicks
     // inside the panel from reaching the document click handler (which must be in bubble).
     ["mousedown", "mouseup", "click", "dblclick", "contextmenu"].forEach(evt =>
       panel.addEventListener(evt, e => e.stopPropagation())

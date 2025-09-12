@@ -7,7 +7,9 @@ chrome.action.onClicked.addListener((tab) => {
       "overlay.js",
       "ui.js",
       "locator.js",
-      "NameGenerator.js"
+      "NameGenerator.js",
+      "SmartXpathBuilder.js",
+      "SmartCssBuilder.js"
     ]
   });
 });

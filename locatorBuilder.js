@@ -1,204 +1,74 @@
 window.LocatorBuilder = (function () {
 
-  // === Check uniqueness ===
-  function isUniqueXpath(xpath) {
-    try {
-      const res = document.evaluate(xpath, document, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
-      return res.snapshotLength === 1;
-    } catch {
-      return false;
-    }
-  }
-
-  function isUniqueCss(css) {
-    try {
-      return document.querySelectorAll(css).length === 1;
-    } catch {
-      return false;
-    }
-  }
-
-  // === Best Locator (XPath) ===
-  function getBestLocator(el) {
-    if (!el) return "";
-
-    // Prefer ID if stable
-    if (el.id && !/\d/.test(el.id)) {
-      let xp = `//*[@id='${el.id}']`;
-      if (isUniqueXpath(xp)) return xp;
-    }
-
-    // Prefer data-* attributes
-    for (let attr of el.attributes) {
-      if (attr.name.startsWith("data-") && attr.value && !/\d/.test(attr.value)) {
-        let xp = `//*[@${attr.name}='${attr.value}']`;
-        if (isUniqueXpath(xp)) return xp;
-      }
-    }
-
-    // aria-label
-    if (el.getAttribute("aria-label")) {
-      let xp = `//*[@aria-label='${el.getAttribute("aria-label")}']`;
-      if (isUniqueXpath(xp)) return xp;
-    }
-
-    // text on buttons/links
-    if ((el.tagName === "BUTTON" || el.tagName === "A") && el.innerText.trim()) {
-      let xp = `//${el.tagName.toLowerCase()}[normalize-space(text())='${el.innerText.trim()}']`;
-      if (isUniqueXpath(xp)) return xp;
-    }
-
-    // fallback
-    return buildXPathImproved(el);
-  }
-
-  // === Improved XPath ===
-  function buildXPathImproved(el) {
-    if (!el || el.nodeType !== 1) return "";
-    if (el.tagName.toLowerCase() === "body") return "/html/body";
-
-    if (el.id && !/\d/.test(el.id)) {
-      let xp = `//*[@id='${el.id}']`;
-      if (isUniqueXpath(xp)) return xp;
-    }
-
-    for (let attr of el.attributes) {
-      if (attr.name.startsWith("data-") && attr.value && !/\d/.test(attr.value)) {
-        let xp = `//*[@${attr.name}='${attr.value}']`;
-        if (isUniqueXpath(xp)) return xp;
-      }
-    }
-
-    if (el.getAttribute("aria-label")) {
-      let xp = `//*[@aria-label='${el.getAttribute("aria-label")}']`;
-      if (isUniqueXpath(xp)) return xp;
-    }
-
-    if (el.getAttribute("title")) {
-      let xp = `//*[@title='${el.getAttribute("title")}']`;
-      if (isUniqueXpath(xp)) return xp;
-    }
-
-    // fallback nth-of-type
-    let parentPath = buildXPathImproved(el.parentNode);
-    let ix = 0;
-    let siblings = el.parentNode ? el.parentNode.children : [];
-    for (let i = 0; i < siblings.length; i++) {
-      if (siblings[i].tagName === el.tagName) ix++;
-      if (siblings[i] === el) {
-        let xp = parentPath + "/" + el.tagName.toLowerCase() + "[" + ix + "]";
-        if (isUniqueXpath(xp)) return xp;
-        return xp; // fallback even if not unique
-      }
-    }
-    return parentPath + "/" + el.tagName.toLowerCase();
-  }
-
-  // === Best CSS Selector ===
-  function getBestCss(el) {
-    if (!el) return "";
-
-    if (el.id && !/\d/.test(el.id)) {
-      let css = `#${el.id}`;
-      if (isUniqueCss(css)) return css;
-    }
-
-    if (el.className && typeof el.className === "string") {
-      let classes = el.className.trim().split(/\s+/).filter(c => !/\d/.test(c));
-      if (classes.length > 0) {
-        let css = el.tagName.toLowerCase() + "." + classes.join(".");
-        if (isUniqueCss(css)) return css;
-      }
-    }
-
-    if (el.getAttribute("name")) {
-      let css = `${el.tagName.toLowerCase()}[name='${el.getAttribute("name")}']`;
-      if (isUniqueCss(css)) return css;
-    }
-
-    if (el.getAttribute("aria-label")) {
-      let css = `${el.tagName.toLowerCase()}[aria-label='${el.getAttribute("aria-label")}']`;
-      if (isUniqueCss(css)) return css;
-    }
-
-    if (el.getAttribute("title")) {
-      let css = `${el.tagName.toLowerCase()}[title='${el.getAttribute("title")}']`;
-      if (isUniqueCss(css)) return css;
-    }
-
-    // fallback
-    return buildCssPath(el);
-  }
-
-  function buildCssPath(el) {
-    if (!el || el.nodeType !== 1) return "";
-    if (el.tagName.toLowerCase() === "body") return "body";
-
-    let parent = el.parentNode;
-    if (!parent) return el.tagName.toLowerCase();
-
-    let siblings = Array.from(parent.children).filter(n => n.tagName === el.tagName);
-    let index = siblings.indexOf(el) + 1;
-
-    return buildCssPath(parent) + " > " + el.tagName.toLowerCase() + `:nth-of-type(${index})`;
-  }
-
-  // === Handle iframe ===
-  function getFramePath(el) {
-    let doc = el.ownerDocument;
-    if (doc.defaultView && doc.defaultView.frameElement) {
-      let frame = doc.defaultView.frameElement;
-      let frameXpath = getBestLocator(frame);
-      return frameXpath;
-    }
-    return null;
-  }
-
-  // === Handle shadow DOM ===
-  function getShadowPath(el) {
-    let chain = [];
-    let current = el;
-    while (current) {
-      if (current.parentNode && current.parentNode instanceof ShadowRoot) {
-        let host = current.parentNode.host;
-        chain.push(host.tagName.toLowerCase());
-        current = host;
-      } else {
-        current = current.parentNode;
-      }
-    }
-    return chain.length ? chain.reverse().join(" >> shadow-root >> ") : null;
-  }
-
   // === Build POM Snippet with both XPath + CSS ===
   function buildPOM(el, pageName = null) {
-    let xpath = getBestLocator(el);
-    let css = getBestCss(el);
+    if (!el) return null;
 
-    // ensure uniqueness
-    if (!isUniqueXpath(xpath)) xpath = buildXPathImproved(el);
-    if (!isUniqueCss(css)) css = buildCssPath(el);
-
-    // === NEW: call NameGenerator ===
-    let varName = NameGenerator.generateName(xpath, css, pageName);
-
-    // === build list locators (for siblings of same tag) ===
-    let listXpath = null;
-    let listCss = null;
-    if (el.parentNode) {
-      let parentXpath = getBestLocator(el.parentNode);
-      let parentCss = getBestCss(el.parentNode);
-      if (parentXpath) listXpath = parentXpath + "/" + el.tagName.toLowerCase();
-      if (parentCss) listCss = parentCss + " > " + el.tagName.toLowerCase();
+    // --- Get smart robust XPath & CSS ---
+    let xpath = "";
+    let css = "";
+    try {
+      xpath = SmartXpathBuilder.getRobustXpath(el, document);
+    } catch (e) {
+      console.warn("[LocatorBuilder] XPath fallback:", e);
+      xpath = buildAbsoluteXPath(el);
     }
 
+    try {
+      const cssRes = SmartCssBuilder.getRobustCss(el, document);
+      if (cssRes && typeof cssRes === "object" && cssRes.selector) {
+        css = cssRes.selector;
+        console.debug("[LocatorBuilder] CSS source:", cssRes.method, cssRes.reason);
+      } else {
+        css = cssRes || buildAbsoluteCss(el);
+        console.debug("[LocatorBuilder] CSS source: fallback (string)");
+      }
+    } catch (e) {
+      console.warn("[LocatorBuilder] CSS fallback:", e);
+      css = buildAbsoluteCss(el);
+    }
+
+    // --- Generate variable name using NameGenerator ---
+    let varName = "element";
+    try {
+      varName = NameGenerator.generateName(xpath, css, pageName);
+    } catch (e) {
+      console.warn("[LocatorBuilder] NameGenerator fallback:", e);
+    }
+
+    // --- Build list locators (for siblings of same tag) ---
+    let listXpath = null;
+    let listCss = null;
+
+    if (el.parentNode) {
+      try {
+        const parentXpath = SmartXpathBuilder.getRobustXpath(el.parentNode, document);
+        if (parentXpath) {
+          listXpath = parentXpath + "/" + el.tagName.toLowerCase();
+        }
+      } catch (e) {
+        console.debug("[LocatorBuilder] Parent XPath fallback:", e);
+      }
+
+      try {
+        const parentCssRes = SmartCssBuilder.getRobustCss(el.parentNode, document);
+        const parentCss = parentCssRes && typeof parentCssRes === "object" ? parentCssRes.selector : parentCssRes;
+        if (parentCss) {
+          listCss = parentCss + " > " + el.tagName.toLowerCase();
+        }
+      } catch (e) {
+        console.debug("[LocatorBuilder] Parent CSS fallback:", e);
+      }
+    }
+
+    // --- Final return ---
     return {
       xpathRaw: xpath,
       cssRaw: css,
+
       xpathSnippet: `@FindBy(xpath = "${xpath}")\nprivate WebElement ${varName};`,
       cssSnippet: `@FindBy(css = "${css}")\nprivate WebElement ${varName};`,
 
-      // list versions (not shown initially)
       listXpathSnippet: listXpath
         ? `@FindBy(xpath = "${listXpath}")\nprivate List<WebElement> ${varName}List;`
         : null,
@@ -210,6 +80,44 @@ window.LocatorBuilder = (function () {
     };
   }
 
+  /* ---------------- Absolute fallback helpers ---------------- */
 
-  return { getBestLocator, getBestCss, buildPOM };
+  function buildAbsoluteXPath(el) {
+    if (!el || !el.tagName) return "";
+    const parts = [];
+    let node = el;
+    while (node && node.nodeType === 1 && node.tagName.toLowerCase() !== "html") {
+      const tag = node.tagName.toLowerCase();
+      let idx = 1;
+      let sib = node.previousElementSibling;
+      while (sib) {
+        if (sib.tagName && sib.tagName.toLowerCase() === tag) idx++;
+        sib = sib.previousElementSibling;
+      }
+      parts.unshift(`${tag}[${idx}]`);
+      node = node.parentElement;
+    }
+    return "/" + parts.join("/");
+  }
+
+  function buildAbsoluteCss(el) {
+    if (!el || !el.tagName) return "";
+    const path = [];
+    let node = el;
+    while (node && node.nodeType === 1 && node.tagName.toLowerCase() !== "html") {
+      const tag = node.tagName.toLowerCase();
+      let idx = 1;
+      let sib = node.previousElementSibling;
+      while (sib) {
+        if (sib.tagName && sib.tagName.toLowerCase() === tag) idx++;
+        sib = sib.previousElementSibling;
+      }
+      path.unshift(`${tag}:nth-of-type(${idx})`);
+      node = node.parentElement;
+    }
+    return path.join(" > ");
+  }
+
+  return { buildPOM };
+
 })();
