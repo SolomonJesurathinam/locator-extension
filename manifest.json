@@ -17,7 +17,7 @@
   },
   "web_accessible_resources": [
     {
-      "resources": ["NameGenerator.js","overlay.js", "ui.js", "locatorBuilder.js", "utils.js", "locator.js","SmartXpathBuilder.js","SmartCssBuilder.js"],
+      "resources": ["NameGenerator.js","overlay.js", "ui.js", "locatorBuilder.js", "utils.js", "locator.js","SmartXpathBuilder.js"],
       "matches": ["<all_urls>"]
     }
   ]

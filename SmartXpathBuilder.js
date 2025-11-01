@@ -1,47 +1,17 @@
 (function () {
-  // Expose as window.SmartXpathBuilder
-  const MAX_ITER = 2000;             // safety iteration cap
-  const MAX_ATTRSET_COMBOS = 40;     // limit attribute-set combos
-  const MAX_TEXT_LENGTH = 60;        // ignore ancestor text longer than this
-  const ATTR_PRIORITY = ['name', 'id', 'class', 'aria-label', 'placeholder', 'title', 'type', 'value'];
-  const ATTR_BLACKLIST = ['href', 'src', 'onclick', 'onload', 'tabindex', 'width', 'height', 'style', 'size', 'maxlength'];
+  const MAX_TEXT_LENGTH = 60;
+  const ATTR_PRIORITY = [
+    'name', 'id', 'class', 'data-testid', 'data-test',
+    'aria-label', 'placeholder', 'title', 'role', 'type', 'value'
+  ];
+  const ATTR_BLACKLIST = [
+    'href', 'src', 'onclick', 'onload', 'tabindex',
+    'width', 'height', 'style', 'size', 'maxlength'
+  ];
 
-  /* ------------------ small XPath wrapper (helpers similar to Robula) ------------------ */
-  function XPathObj(value) {
-    this.value = value;
-  }
-  XPathObj.prototype.getValue = function () { return this.value; };
-  XPathObj.prototype.startsWith = function (p) { return this.value.indexOf(p) === 0; };
-  XPathObj.prototype.substring = function (n) { return this.value.substring(n); };
-  XPathObj.prototype.getLength = function () {
-    const parts = this.value.split('/');
-    let len = 0;
-    for (const p of parts) if (p) len++;
-    return len;
-  };
-  XPathObj.prototype.headHasAnyPredicates = function () {
-    const parts = this.value.split('/');
-    return parts[2] && parts[2].indexOf('[') !== -1;
-  };
-  XPathObj.prototype.headHasPositionPredicate = function () {
-    const parts = this.value.split('/');
-    if (!parts[2]) return false;
-    const head = parts[2];
-    return /\[ *\d+ *\]/.test(head) || head.includes('position(') || head.includes('last(');
-  };
-  XPathObj.prototype.headHasTextPredicate = function () {
-    const parts = this.value.split('/');
-    return parts[2] && (parts[2].includes('text(') || parts[2].includes('contains('));
-  };
-  XPathObj.prototype.addPredicateToHead = function (pred) {
-    const parts = this.value.split('/');
-    if (!parts[2]) return this.value;
-    parts[2] = parts[2] + pred;
-    this.value = parts.join('/');
-  };
-
-  /* ------------------ Helpers ------------------ */
-  function escapeXPathText(s) {
+  // ---------- helpers ----------
+  function q(s) {
+    s = String(s || '');
     if (s.indexOf("'") === -1) return `'${s}'`;
     if (s.indexOf('"') === -1) return `"${s}"`;
     const parts = s.split("'");
@@ -50,307 +20,78 @@
 
   function normalizeText(s) {
     if (!s) return '';
-    return s.replace(/\s+/g, ' ').trim();
+    return String(s).replace(/\s+/g, ' ').trim();
   }
 
   function isMeaningfulText(s) {
-    if (!s) return false;
     const t = normalizeText(s);
-    if (!t) return false;
-    if (t.length > MAX_TEXT_LENGTH) return false;
-    // ignore likely CSS/style blobs
-    if (/[{};=:#%]/.test(t) && /[a-zA-Z]/.test(t) === false) return false;
-    // require at least one letter to avoid numbers-only heuristics
+    if (!t || t.length > MAX_TEXT_LENGTH) return false;
     if (!/[a-zA-Z]/.test(t)) return false;
+    if (/[{};=:#%]/.test(t) && !/[a-zA-Z]/.test(t)) return false;
     return true;
   }
 
-  function uniqBy(arr, keyFn) {
-    const seen = new Set();
-    const out = [];
-    for (const v of arr) {
-      const k = keyFn ? keyFn(v) : v;
-      if (!seen.has(k)) {
-        seen.add(k);
-        out.push(v);
-      }
-    }
-    return out;
+  function looksDynamic(v) {
+    if (!v) return false;
+    const s = String(v).trim();
+    if (/^[0-9]+$/.test(s)) return true;
+    if (s.length >= 24 && /[0-9a-f]{8,}/i.test(s)) return true;
+    if (/[_-]\d+$/.test(s)) return true;
+    if (/(tmp|sess|guid|token|uid|rid|auto|gen|rand)/i.test(s)) return true;
+    if (/^[a-z]{1,3}\d{2,}|^\d+[a-z]{2,}/i.test(s) && s.length < 10) return true;
+    return false;
   }
 
-  function getAncestor(element, index) {
-    let node = element;
-    for (let i = 0; i < index; i++) {
-      if (!node) break;
-      node = node.parentElement;
-    }
-    return node || null;
-  }
-  function getAncestorCount(element) {
-    let count = 0, node = element;
-    while (node && node.parentElement) { count++; node = node.parentElement; }
-    return count;
+  function classTokenPred(classString, limit = 3) {
+    if (!classString) return '';
+    const toks = String(classString).split(/\s+/).filter(Boolean).slice(0, limit);
+    if (!toks.length) return '';
+    return toks.map(t => `contains(concat(' ', normalize-space(@class), ' '), ' ${t} ')`).join(' and ');
   }
 
-  function uniquelyLocate(xpath, element, doc) {
+  function classTokenPredSmart(el, doc, limit = 3) {
+    if (!el) return '';
+    const cls = (el.getAttribute && el.getAttribute('class') || '').trim();
+    if (!cls) return '';
+    const toks = cls.split(/\s+/).filter(Boolean);
+    for (const t of toks) {
+      if (/^[a-zA-Z_-]*\d+[a-zA-Z_-]*$/.test(t)) continue;
+      const singlePred = `contains(concat(' ', normalize-space(@class), ' '), ' ${t} ')`;
+      const xp = `//${el.tagName.toLowerCase()}[${singlePred}]`;
+      if (uniquelyLocate(xp, el, doc)) return singlePred;
+    }
+    const staticToks = toks.filter(t => !/^[a-zA-Z_-]*\d+[a-zA-Z_-]*$/.test(t));
+    const finalTokens = staticToks.length ? staticToks.slice(0, limit) : toks.slice(0, limit);
+    return finalTokens.map(t => `contains(concat(' ', normalize-space(@class), ' '), ' ${t} ')`).join(' and ');
+  }
+
+  function getXPathRoot(el, doc) {
+    if (doc) return doc;
+    const root = el && el.getRootNode && el.getRootNode();
+    if (root && root.nodeType === 11) return root;
+    return (el && el.ownerDocument) || document;
+  }
+
+  function uniquelyLocate(xpath, el, doc) {
     try {
-      const res = doc.evaluate(xpath, doc, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
-      return res.snapshotLength === 1 && res.snapshotItem(0) === element;
-    } catch (err) {
-      // invalid xpath -> not unique
+      const root = getXPathRoot(el, doc);
+      const res = root.evaluate(xpath, root, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
+      return res.snapshotLength === 1 && res.snapshotItem(0) === el;
+    } catch (e) {
       return false;
     }
   }
 
-  /* ------------------ Transformations (ROBULA+-like) ------------------ */
-
-  // Replace initial * with tag name of ancestor at depth
-  function transfConvertStar(xPathObj, element) {
-    const out = [];
-    try {
-      if (!xPathObj || !xPathObj.getValue) return out;
-      if (!xPathObj.startsWith('//*')) return out;
-      const anc = getAncestor(element, xPathObj.getLength() - 1);
-      if (!anc) return out;
-      out.push(new XPathObj('//' + anc.tagName.toLowerCase() + xPathObj.substring(3)));
-    } catch (e) { /* ignore */ }
-    return out;
-  }
-
-  // Add id predicate to head (if no other predicates)
-  function transfAddId(xPathObj, element) {
-    const out = [];
-    try {
-      if (!xPathObj || xPathObj.headHasAnyPredicates()) return out;
-      const anc = getAncestor(element, xPathObj.getLength() - 1);
-      if (anc && anc.id && anc.id.trim()) {
-        // only use id if it results in shorter / plausible predicate (no huge dynamic ids)
-        out.push((function () { const nx = new XPathObj(xPathObj.getValue()); nx.addPredicateToHead(`[@id=${escapeXPathText(anc.id)}]`); return nx; })());
-      }
-    } catch (e) {}
-    return out;
-  }
-
-  // Add text predicate (only when meaningful short text)
-  function transfAddText(xPathObj, element) {
-    const out = [];
-    try {
-      if (!xPathObj || xPathObj.headHasPositionPredicate() || xPathObj.headHasTextPredicate()) return out;
-      const anc = getAncestor(element, xPathObj.getLength() - 1);
-      if (!anc) return out;
-      const txt = normalizeText(anc.textContent || '');
-      if (isMeaningfulText(txt)) {
-        const nx = new XPathObj(xPathObj.getValue());
-        // choose contains(normalize-space(.), 'snippet') rather than whole content
-        const snippet = txt.length > 40 ? txt.slice(0, 40) : txt;
-        nx.addPredicateToHead(`[contains(normalize-space(.),${escapeXPathText(snippet)})]`);
-        out.push(nx);
-      }
-    } catch (e) {}
-    return out;
-  }
-
-  // Add single attribute predicates (prioritized attrs first)
-  function transfAddAttribute(xPathObj, element) {
-    const out = [];
-    try {
-      if (!xPathObj || xPathObj.headHasAnyPredicates()) return out;
-      const anc = getAncestor(element, xPathObj.getLength() - 1);
-      if (!anc || !anc.attributes) return out;
-
-      // attribute priority list
-      for (const name of ATTR_PRIORITY) {
-        if (anc.hasAttribute && anc.hasAttribute(name)) {
-          const v = anc.getAttribute(name);
-          if (v && String(v).trim().length > 0 && String(v).length < 80) {
-            const nx = new XPathObj(xPathObj.getValue());
-            nx.addPredicateToHead(`[@${name}=${escapeXPathText(v)}]`);
-            out.push(nx);
-            break;
-          }
-        }
-      }
-
-      // add other single attributes (not blacklisted)
-      for (const a of Array.from(anc.attributes)) {
-        if (ATTR_BLACKLIST.indexOf(a.name) !== -1) continue;
-        if (ATTR_PRIORITY.indexOf(a.name) !== -1) continue;
-        if (!a.value || String(a.value).trim().length === 0) continue;
-        if (String(a.value).length > 80) continue;
-        const nx = new XPathObj(xPathObj.getValue());
-        nx.addPredicateToHead(`[@${a.name}=${escapeXPathText(a.value)}]`);
-        out.push(nx);
-      }
-    } catch (e) {}
-    return out;
-  }
-
-  // Add combinations of attributes (power set), but controlled and filtered
-  function transfAddAttributeSet(xPathObj, element) {
-    const out = [];
-    try {
-      if (!xPathObj || xPathObj.headHasAnyPredicates()) return out;
-      const anc = getAncestor(element, xPathObj.getLength() - 1);
-      if (!anc || !anc.attributes) return out;
-
-      // gather usable attributes
-      const usable = [];
-      for (const a of Array.from(anc.attributes)) {
-        if (!a.value || String(a.value).trim().length === 0) continue;
-        if (ATTR_BLACKLIST.indexOf(a.name) !== -1) continue;
-        // skip very long or CSS-like values
-        const val = String(a.value);
-        if (val.length > 80) continue;
-        if (/[{};]{1,}/.test(val)) continue;
-        // skip purely numeric
-        if (/^[0-9]+$/.test(val)) continue;
-        usable.push({ name: a.name, value: val });
-      }
-
-      // prefer priority attributes first (ensure they appear)
-      usable.sort((a, b) => {
-        const ai = ATTR_PRIORITY.indexOf(a.name); const bi = ATTR_PRIORITY.indexOf(b.name);
-        if (ai === -1 && bi === -1) return a.name.localeCompare(b.name);
-        if (ai === -1) return 1;
-        if (bi === -1) return -1;
-        return ai - bi;
-      });
-
-      // generate combinations of sizes 2 and 3 only (limit total combos)
-      const combos = [];
-      const n = usable.length;
-      for (let i = 0; i < n; i++) {
-        for (let j = i + 1; j < n; j++) {
-          combos.push([usable[i], usable[j]]);
-          if (combos.length >= MAX_ATTRSET_COMBOS) break;
-          for (let k = j + 1; k < n; k++) {
-            combos.push([usable[i], usable[j], usable[k]]);
-            if (combos.length >= MAX_ATTRSET_COMBOS) break;
-          }
-          if (combos.length >= MAX_ATTRSET_COMBOS) break;
-        }
-        if (combos.length >= MAX_ATTRSET_COMBOS) break;
-      }
-
-      for (const set of combos) {
-        let pred = '[';
-        pred += set.map(x => `@${x.name}=${escapeXPathText(x.value)}`).join(' and ');
-        pred += ']';
-        const nx = new XPathObj(xPathObj.getValue());
-        nx.addPredicateToHead(pred);
-        out.push(nx);
-      }
-    } catch (e) {}
-    return out;
-  }
-
-  // Add positional index predicate for the ancestor node
-  function transfAddPosition(xPathObj, element) {
-    const out = [];
-    try {
-      if (!xPathObj || xPathObj.headHasPositionPredicate()) return out;
-      const anc = getAncestor(element, xPathObj.getLength() - 1);
-      if (!anc || !anc.parentNode) return out;
-
-      // compute index among same-tag siblings
-      const tag = anc.tagName;
-      let idx = 1;
-      const siblings = Array.from(anc.parentNode.children);
-      for (const s of siblings) {
-        if (s === anc) break;
-        if (s.tagName === anc.tagName) idx++;
-      }
-      const nx = new XPathObj(xPathObj.getValue());
-      nx.addPredicateToHead('[' + idx + ']');
-      out.push(nx);
-    } catch (e) {}
-    return out;
-  }
-
-  // Add a higher level variant: increase the level of the head wildcard
-  function transfAddLevel(xPathObj, element) {
-    const out = [];
-    try {
-      if (xPathObj.getLength() - 1 < getAncestorCount(element)) {
-        const newV = '//*' + xPathObj.substring(1);
-        out.push(new XPathObj(newV));
-      }
-    } catch (e) {}
-    return out;
-  }
-
-  /* ------------------ The main search loop ------------------ */
-  function getRobustXPath(element, doc) {
-    if (!element || !doc || !doc.body.contains(element)) {
-      throw new Error('Element not in document');
-    }
-
-    console.debug('[SmartXpathBuilder] start on', element);
-
-    const xPathList = [new XPathObj('//*')];
-    const visited = new Set();
-    let iterations = 0;
-
-    while (xPathList.length > 0) {
-      const xPath = xPathList.shift();
-      const key = xPath.getValue();
-      if (visited.has(key)) continue;
-      visited.add(key);
-
-      iterations++;
-      if (iterations > MAX_ITER) {
-        console.warn('[SmartXpathBuilder] reached iteration cap', MAX_ITER, '— giving up and falling back');
-        break;
-      }
-
-      // Apply transforms in ROBULA+ order
-      let candidates = [];
-      candidates = candidates.concat(transfConvertStar(xPath, element));
-      candidates = candidates.concat(transfAddId(xPath, element));
-      candidates = candidates.concat(transfAddText(xPath, element));
-      candidates = candidates.concat(transfAddAttribute(xPath, element));
-      candidates = candidates.concat(transfAddAttributeSet(xPath, element));
-      candidates = candidates.concat(transfAddPosition(xPath, element));
-      candidates = candidates.concat(transfAddLevel(xPath, element));
-
-      // deduplicate candidates by value
-      candidates = uniqBy(candidates, c => c.getValue());
-
-      // test candidates — return the first that uniquely locates element
-      for (const c of candidates) {
-        const v = c.getValue();
-        // quick skip invalid/empty
-        if (!v || typeof v !== 'string') continue;
-        try {
-          if (uniquelyLocate(v, element, doc)) {
-            console.debug('[SmartXpathBuilder] found unique:', v, 'after', iterations, 'iters');
-            return v;
-          }
-        } catch (e) {
-          // ignore invalid xpaths
-        }
-        // otherwise push for further refinement
-        if (!visited.has(v)) xPathList.push(c);
-      }
-    }
-
-    // fallback to absolute path (last resort)
-    const fallback = buildAbsolutePath(element);
-    console.warn('[SmartXpathBuilder] fallback absolute:', fallback);
-    return fallback;
-  }
-
   function buildAbsolutePath(el) {
-    if (!el || !el.tagName) return '';
     const parts = [];
     let node = el;
     while (node && node.nodeType === 1 && node.tagName.toLowerCase() !== 'html') {
       const tag = node.tagName.toLowerCase();
       let idx = 1;
-      let sib = node.previousElementSibling;
+      let sib = node.previousSibling;
       while (sib) {
-        if (sib.tagName && sib.tagName.toLowerCase() === tag) idx++;
-        sib = sib.previousElementSibling;
+        if (sib.nodeType === 1 && sib.nodeName === node.nodeName) idx++;
+        sib = sib.previousSibling;
       }
       parts.unshift(`${tag}[${idx}]`);
       node = node.parentElement;
@@ -358,12 +99,329 @@
     return '/' + parts.join('/');
   }
 
-  // expose globally
-  window.SmartXpathBuilder = {
-    getRobustXpath: getRobustXPath,
-    // expose internals for debugging if needed
-    __debug: {
-      MAX_ITER, MAX_ATTRSET_COMBOS, ATTR_PRIORITY, ATTR_BLACKLIST
+  // ---------- structural helpers ----------
+  function findStableAncestor(el, maxUp = 8, doc) {
+    // returns { node, xpath } only when the anchor is validated to be useful for the element tag
+    let node = el;
+    const tgtTag = el.tagName ? el.tagName.toLowerCase() : '*';
+    const rootDoc = getXPathRoot(el, doc);
+
+    for (let depth = 0; node && depth < maxUp; depth++, node = node.parentElement) {
+      try {
+        // gather candidate anchor xpaths for this node in preferred order
+        const candidates = [];
+
+        // 1) If node has single class value exactly equal (useful when node.className === 'element-companyId')
+        if (node.className && String(node.className).trim()) {
+          const cl = String(node.className).trim();
+          // exact class attribute match (rare but precise)
+          candidates.push(`//${node.tagName.toLowerCase()}[@class=${q(cl)}]`);
+          // contains token style
+          const tokenPred = classTokenPred(cl, 3);
+          if (tokenPred) candidates.push(`//${node.tagName.toLowerCase()}[${tokenPred}]`);
+        }
+
+        // 2) ID anchor
+        if (node.id && !looksDynamic(node.id)) {
+          candidates.push(`//*[@id=${q(node.id)}]`);
+        }
+
+        // 3) data-* or aria attributes
+        for (const a of Array.from(node.attributes || [])) {
+          const name = a.name; const val = String(a.value || '').trim();
+          if (!val) continue;
+          if (name.startsWith('data-') && !looksDynamic(val)) candidates.push(`//*[@${name}=${q(val)}]`);
+          if ((name === 'aria-label' || name === 'role') && !looksDynamic(val)) candidates.push(`//*[@${name}=${q(val)}]`);
+        }
+
+        // test candidates: prefer the first candidate that is *useful* for locating the element's tag
+        for (const cand of candidates) {
+          try {
+            // test a couple of variants: candidate + //tag, candidate + descendant [contains text], candidate alone
+            const candTag = `${cand}//${tgtTag}`;
+            if (uniquelyLocate(candTag, el, rootDoc)) {
+              return { node, xpath: cand };
+            }
+            // if tag + shortText is available, test that too (helps inputs under anchor)
+            const txt = normalizeText(el.textContent || '');
+            if (txt && txt.length > 0) {
+              const short = txt.slice(0, Math.min(35, txt.length));
+              const candTagContains = `${cand}//${tgtTag}[contains(normalize-space(.),${q(short)})]`;
+              if (uniquelyLocate(candTagContains, el, rootDoc)) {
+                return { node, xpath: cand };
+              }
+            }
+            // as last resort test candidate itself if it uniquely equals node (rare)
+            if (uniquelyLocate(cand, node, rootDoc)) {
+              return { node, xpath: cand };
+            }
+          } catch (ee) { /* ignore candidate error and try next */ }
+        }
+      } catch (outer) { /* ignore this node and continue up */ }
     }
+    return null;
+  }
+
+
+  // ---------- main ----------
+  function getRobustXPath(el, doc) {
+    if (!el) throw new Error('Element not provided');
+    const tag = el.tagName ? el.tagName.toLowerCase() : '*';
+    const text = normalizeText(el.textContent || '');
+    const shortText = text ? text.slice(0, Math.min(40, text.length)) : '';
+
+    // 1) Direct ID
+    if (el.id && !looksDynamic(el.id)) {
+      const xp = `//*[@id=${q(el.id)}]`;
+      if (uniquelyLocate(xp, el, doc)) return xp;
+    }
+
+    // 2) Leaf attribute heuristics (prioritized + text-aware)
+    for (const a of ATTR_PRIORITY) {
+      try {
+        if (el.hasAttribute && el.hasAttribute(a)) {
+          const v = String(el.getAttribute(a) || '').trim();
+          if (!v || looksDynamic(v) || v.length > 200) continue;
+
+          // --- if the element has meaningful text and is clickable or label-like, prefer text over class
+          const textTags = ['a', 'button', 'div', 'span', 'p', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'];
+          if (textTags.includes(tag) && isMeaningfulText(shortText)) {
+            // try text first
+            const xpExact = `//${tag}[normalize-space(.)=${q(shortText)}]`;
+            if (uniquelyLocate(xpExact, el, doc)) return xpExact;
+
+            const xpContains = `//${tag}[contains(normalize-space(.),${q(shortText)})]`;
+            if (uniquelyLocate(xpContains, el, doc)) return xpContains;
+          }
+
+          // --- normal attribute heuristics
+          if (a === 'class') {
+            const pred = classTokenPredSmart(el, doc, 3) || classTokenPred(v, 3);
+            if (pred) {
+              const xp1 = `//${tag}[${pred}]`;
+              if (uniquelyLocate(xp1, el, doc)) return xp1;
+              if (shortText) {
+                const xp2 = `//${tag}[${pred} and contains(normalize-space(.),${q(shortText)})]`;
+                if (uniquelyLocate(xp2, el, doc)) return xp2;
+              }
+            }
+          } else {
+            const xp1 = `//${tag}[@${a}=${q(v)}]`;
+            if (uniquelyLocate(xp1, el, doc)) return xp1;
+            if (shortText) {
+              const xp2 = `//${tag}[@${a}=${q(v)} and contains(normalize-space(.),${q(shortText)})]`;
+              if (uniquelyLocate(xp2, el, doc)) return xp2;
+            }
+          }
+        }
+      } catch (e) { /* ignore safely */ }
+    }
+
+
+    // 2.5) Prefer visible text when element is textual and readable
+    try {
+      const textTags = ['a', 'button', 'div', 'span', 'p', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'];
+      if (textTags.includes(tag) && isMeaningfulText(shortText)) {
+        const xpExact = `//${tag}[normalize-space(.)=${q(shortText)}]`;
+        if (uniquelyLocate(xpExact, el, doc)) return xpExact;
+
+        const xpContains = `//${tag}[contains(normalize-space(.),${q(shortText)})]`;
+        if (uniquelyLocate(xpContains, el, doc)) return xpContains;
+
+        const parent = el.parentElement;
+        if (parent) {
+          const parentTag = parent.tagName ? parent.tagName.toLowerCase() : '*';
+          const xpParent = `//${parentTag}//${tag}[normalize-space(.)=${q(shortText)}]`;
+          if (uniquelyLocate(xpParent, el, doc)) return xpParent;
+        }
+      }
+    } catch (e) { /* ignore */ }
+
+    // 3) Text-only heuristic
+    if (shortText) {
+      const xpExact = `//${tag}[normalize-space(.)=${q(shortText)}]`;
+      if (uniquelyLocate(xpExact, el, doc)) return xpExact;
+      const xpContains = `//${tag}[contains(normalize-space(.),${q(shortText)})]`;
+      if (uniquelyLocate(xpContains, el, doc)) return xpContains;
+    }
+
+    // 4) Label-based pairing (wrap-aware, robust)
+    try {
+      if (['input', 'textarea', 'select'].includes(tag)) {
+        const root = getXPathRoot(el, doc);
+        let labelNode = null;
+        let labelText = '';
+
+        // 1) explicit <label for="id">
+        if (el.id) {
+          labelNode = root.querySelector(`label[for="${el.id}"]`);
+          if (labelNode) {
+            // extract text-only content from label (ignore child inputs)
+            labelText = normalizeText(Array.from(labelNode.childNodes)
+              .filter(n => n.nodeType === Node.TEXT_NODE)
+              .map(n => n.nodeValue).join(''));
+          }
+        }
+
+        // 2) implicit wrapper <label>...<input>...</label>
+        if (!labelNode) {
+          const wrap = el.closest && el.closest('label');
+          if (wrap) {
+            labelNode = wrap;
+            // extract only text nodes (avoid pulling input.value etc.)
+            labelText = normalizeText(Array.from(wrap.childNodes)
+              .filter(n => n.nodeType === Node.TEXT_NODE)
+              .map(n => n.nodeValue).join(''));
+          }
+        }
+
+        // 3) nearby label in same block (scan up to 3 levels)
+        if (!labelNode) {
+          let node = el.parentElement;
+          for (let depth = 0; node && depth < 3 && !labelNode; depth++, node = node.parentElement) {
+            const labels = node.querySelectorAll('label');
+            for (const l of labels) {
+              const txt = normalizeText(Array.from(l.childNodes)
+                .filter(n => n.nodeType === Node.TEXT_NODE)
+                .map(n => n.nodeValue).join(''));
+              if (!isMeaningfulText(txt)) continue;
+              // label must be before element in DOM order inside this node
+              const children = Array.from(node.querySelectorAll('*'));
+              if (children.indexOf(l) < children.indexOf(el)) {
+                labelNode = l;
+                labelText = txt;
+                break;
+              }
+            }
+          }
+        }
+
+        // 4) build XPaths depending on whether label wraps the input
+        if (labelNode && labelText && isMeaningfulText(labelText)) {
+          const baseText = labelText.replace(/[:*]+$/, '').trim();
+
+          // if label *contains* the element, produce child/descendant selector
+          if (labelNode.contains(el)) {
+            // direct child?
+            const directChild = Array.from(labelNode.children).indexOf(el) !== -1;
+            if (directChild) {
+              const xp = `//label[normalize-space(.)=${q(baseText)}]/input`;
+              if (uniquelyLocate(xp, el, doc)) return xp;
+            }
+            // fallback to descendant
+            const xpDesc = `//label[normalize-space(.)=${q(baseText)}]//${tag}`;
+            if (uniquelyLocate(xpDesc, el, doc)) return xpDesc;
+          }
+
+          // otherwise try label-following patterns (separate label)
+          const xp1 = `//label[normalize-space(.)=${q(baseText)}]/following::${tag}[1]`;
+          if (uniquelyLocate(xp1, el, doc)) return xp1;
+          const xp2 = `//label[contains(normalize-space(.),${q(baseText)})]/following::${tag}[1]`;
+          if (uniquelyLocate(xp2, el, doc)) return xp2;
+
+          // also try ancestor-based label -> descendant (covers label inside wrapper above input)
+          const xp3 = `//label[normalize-space(.)=${q(baseText)}]/ancestor::*[position()<=3]//${tag}`;
+          if (uniquelyLocate(xp3, el, doc)) return xp3;
+          const xp4 = `//label[contains(normalize-space(.),${q(baseText)})]/ancestor::*[position()<=3]//${tag}`;
+          if (uniquelyLocate(xp4, el, doc)) return xp4;
+        }
+      }
+    } catch (e) { /* ignore safe */ }
+
+    // 2.6) Handle elements nested under text-labeled parents (like <label><svg>...</svg></label>)
+    try {
+      const parent = el.parentElement;
+      if (parent) {
+        const parentText = normalizeText(parent.textContent || '');
+        if (isMeaningfulText(parentText)) {
+          const shortParentText = parentText.slice(0, Math.min(50, parentText.length));
+          const parentTag = parent.tagName.toLowerCase();
+
+          // special handling for SVG or icon tags
+          if (tag === 'svg' || tag === 'path' || tag === 'use') {
+            const xp = `//${parentTag}[normalize-space(.)=${q(shortParentText)}]//*[name()='${tag}']`;
+            if (uniquelyLocate(xp, el, doc)) return xp;
+
+            const xpContains = `//${parentTag}[contains(normalize-space(.),${q(shortParentText)})]//*[name()='${tag}']`;
+            if (uniquelyLocate(xpContains, el, doc)) return xpContains;
+          }
+
+          // fallback for other nested tags (icons, spans, etc.)
+          const xp2 = `//${parentTag}[normalize-space(.)=${q(shortParentText)}]//${tag}`;
+          if (uniquelyLocate(xp2, el, doc)) return xp2;
+        }
+      }
+    } catch (e) { /* ignore nested label-text anchors */ }
+
+
+
+    // 5) Stable ancestor anchors
+    const ancInfo = findStableAncestor(el, 6);
+    if (ancInfo) {
+      const base = ancInfo.xpath;
+      if (shortText) {
+        const xp1 = `${base}//${tag}[contains(normalize-space(.),${q(shortText)})]`;
+        if (uniquelyLocate(xp1, el, doc)) return xp1;
+      }
+      const xp2 = `${base}//${tag}`;
+      if (uniquelyLocate(xp2, el, doc)) return xp2;
+      if (el.className) {
+        const cp = classTokenPred(el.className, 2);
+        if (cp) {
+          const xp3 = `${base}//${tag}[${cp}]`;
+          if (uniquelyLocate(xp3, el, doc)) return xp3;
+        }
+      }
+    }
+
+    // 6) Parent + child hybrid
+    // Parent + child hybrid (validated scan up to N levels)
+    try {
+      const MAX_SCAN_UP = 6;
+      let scanNode = el;
+      const rootDoc = getXPathRoot(el, doc);
+
+      for (let depth = 0; scanNode && depth < MAX_SCAN_UP; depth++, scanNode = scanNode.parentElement) {
+        try {
+          const classStr = scanNode && scanNode.className ? String(scanNode.className).trim() : '';
+          if (!classStr || looksDynamic(classStr)) continue;
+
+          // try both exact @class and token-based anchor candidates
+          const anchors = [];
+          anchors.push(`//${scanNode.tagName.toLowerCase()}[@class=${q(classStr)}]`);
+          const tokenPred = classTokenPred(classStr, 3);
+          if (tokenPred) anchors.push(`//${scanNode.tagName.toLowerCase()}[${tokenPred}]`);
+
+          for (const baseAnchor of anchors) {
+            // try child attributes
+            const childAttrs = ['placeholder', 'aria-label', 'title', 'name', 'type'];
+            for (const attr of childAttrs) {
+              if (el.hasAttribute && el.hasAttribute(attr)) {
+                const val = (el.getAttribute(attr) || '').trim();
+                if (!val || looksDynamic(val)) continue;
+                const xp = `${baseAnchor}//${tag}[@${attr}=${q(val)}]`;
+                if (uniquelyLocate(xp, el, rootDoc)) return xp;
+                // softer: contains on child text/placeholder
+                const xp2 = `${baseAnchor}//${tag}[contains(normalize-space(.),${q(val)})]`;
+                if (uniquelyLocate(xp2, el, rootDoc)) return xp2;
+              }
+            }
+
+            // try ancestor anchor + tag (no child attr) — useful when element is the only tag under the anchor
+            const anchorTag = `${baseAnchor}//${tag}`;
+            if (uniquelyLocate(anchorTag, el, rootDoc)) return anchorTag;
+          }
+        } catch (inner) { /* ignore scanning error and continue */ }
+      }
+    } catch (e) { /* ignore overall */ }
+
+
+    // 7) Fallback to absolute
+    return buildAbsolutePath(el);
+  }
+
+  window.SmartXpathBuilder = {
+    getRobustXPath: getRobustXPath,
+    getRobustXpath: getRobustXPath
   };
 })();

@@ -8,8 +8,7 @@ chrome.action.onClicked.addListener((tab) => {
       "ui.js",
       "locator.js",
       "NameGenerator.js",
-      "SmartXpathBuilder.js",
-      "SmartCssBuilder.js"
+      "SmartXpathBuilder.js"
     ]
   });
 });

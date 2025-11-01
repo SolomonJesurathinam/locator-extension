@@ -270,10 +270,6 @@ window.LocatorUI = (function () {
         addBtn.textContent = "Add to List";
         addBtn.style.cssText = baseBtnStyle("#ff0", "#000") + "margin-top:6px;margin-right:6px;";
         addBtn.addEventListener("click", () => {
-//            const snippetToSave = {
-//                type: title,             // "POM (XPath)" or "POM (CSS)"
-//                code: pre.textContent    // current snippet text (single OR list)
-//              };
               const snippetToSave = pre.textContent;
               window.__locatorList.push(snippetToSave);
               showToast("Added to list!");
@@ -338,9 +334,7 @@ window.LocatorUI = (function () {
     locatorListEl.innerHTML = "";
 
     locatorListEl.appendChild(createBox("XPath", group.xpathRaw));
-    locatorListEl.appendChild(createBox("CSS", group.cssRaw));
     locatorListEl.appendChild(createBox("POM (XPath)", group.xpathSnippet, true, group.varName, group.listXpathSnippet));
-    locatorListEl.appendChild(createBox("POM (CSS)", group.cssSnippet, true, group.varName, group.listCssSnippet));
   }
 
   // draggable implementation that uses getBoundingClientRect for correct starting coords
