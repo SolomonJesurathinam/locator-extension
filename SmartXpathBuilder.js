@@ -731,8 +731,6 @@ try {
     };
   }
 
-
-
     window.SmartXpathBuilder = {
     getXPathVariants: getXPathVariants
   };

@@ -28,13 +28,13 @@
         "locatorBuilder.js",
         "utils.js",
         "locator.js",
-        "xpath/start.js",
-      "xpath/helpers1.js",
-      "xpath/helpers2.js",
-      "xpath/dom.js",
-      "xpath/ancestor.js",
-      "xpath/main.js",
-      "SmartXpathBuilder.js"
+        "xpath/constants.js",
+        "xpath/helpers.js",
+        "xpath/xpath-utils.js",
+        "xpath/structural-helpers.js",
+        "xpath/xpath-builders.js",
+        "xpath/variant-generator.js",
+        "xpath/main.js"
       ],
       "matches": [
         "<all_urls>"

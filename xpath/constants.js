@@ -1,13 +1,14 @@
-window._SmartXpath = window._SmartXpath || {};
+// constants.js
+window.SmartXpathCore = window.SmartXpathCore || {};
 
-(function (ns) {
-  ns.MAX_TEXT_LENGTH = 60;
-  ns.ATTR_PRIORITY = [
+SmartXpathCore.constants = {
+  MAX_TEXT_LENGTH: 60,
+  ATTR_PRIORITY: [
     'name', 'id', 'class', 'data-testid', 'data-test',
     'aria-label', 'placeholder', 'title', 'role', 'type', 'value'
-  ];
-  ns.ATTR_BLACKLIST = [
+  ],
+  ATTR_BLACKLIST: [
     'href', 'src', 'onclick', 'onload', 'tabindex',
     'width', 'height', 'style', 'size', 'maxlength'
-  ];
-})(window._SmartXpath);
+  ]
+};
