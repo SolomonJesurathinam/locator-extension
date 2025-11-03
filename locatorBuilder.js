@@ -3,13 +3,12 @@ window.LocatorBuilder = (function () {
   function buildPOM(el, pageName = null) {
     if (!el) return null;
 
-    let xpath = "";
-    try {
-      xpath = SmartXpathBuilder.getRobustXpath(el, document);
-    } catch (e) {
-      console.warn("[LocatorBuilder] XPath fallback:", e);
-      xpath = buildAbsoluteXPath(el);
-    }
+    const result = SmartXpathBuilder.getXPathVariants(el, document);
+    console.log(result.unique);   // simplified unique XPath
+    console.log(result.indexed);  // index-based XPath
+    console.log(result.list);     // general list XPath
+
+    let xpath = result.unique;
 
     // --- Generate variable name using NameGenerator ---
     let varName = "element";
@@ -20,19 +19,7 @@ window.LocatorBuilder = (function () {
     }
 
     // --- Build list locators (for siblings of same tag) ---
-    let listXpath = null;
-
-    if (el.parentNode) {
-      try {
-        const parentXpath = SmartXpathBuilder.getRobustXpath(el.parentNode, document);
-        if (parentXpath) {
-          listXpath = parentXpath + "/" + el.tagName.toLowerCase();
-        }
-      } catch (e) {
-        console.debug("[LocatorBuilder] Parent XPath fallback:", e);
-      }
-
-    }
+    let listXpath = result.list
 
     // --- Final return ---
     return {

@@ -20,7 +20,10 @@
 
   function normalizeText(s) {
     if (!s) return '';
-    return String(s).replace(/\s+/g, ' ').trim();
+    return String(s)
+      .replace(/\u00A0/g, ' ')   // convert non-breaking spaces to normal
+      .replace(/\s+/g, ' ')      // collapse multiple spaces
+      .trim();
   }
 
   function isMeaningfulText(s) {
@@ -187,10 +190,10 @@
           const textTags = ['a', 'button', 'div', 'span', 'p', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'];
           if (textTags.includes(tag) && isMeaningfulText(shortText)) {
             // try text first
-            const xpExact = `//${tag}[normalize-space(.)=${q(shortText)}]`;
+            const xpExact = `//${tag}[normalize-space(translate(., '\u00A0', ' '))=${q(shortText)}]`;
             if (uniquelyLocate(xpExact, el, doc)) return xpExact;
 
-            const xpContains = `//${tag}[contains(normalize-space(.),${q(shortText)})]`;
+            const xpContains = `//${tag}[contains(normalize-space(translate(., '\u00A0', ' ')),${q(shortText)})]`;
             if (uniquelyLocate(xpContains, el, doc)) return xpContains;
           }
 
@@ -239,11 +242,121 @@
 
     // 3) Text-only heuristic
     if (shortText) {
-      const xpExact = `//${tag}[normalize-space(.)=${q(shortText)}]`;
+      const xpExact = `//${tag}[normalize-space(translate(., '\u00A0', ' '))=${q(shortText)}]`;
       if (uniquelyLocate(xpExact, el, doc)) return xpExact;
-      const xpContains = `//${tag}[contains(normalize-space(.),${q(shortText)})]`;
+      const xpContains = `//${tag}[contains(normalize-space(translate(., '\u00A0', ' ')),${q(shortText)})]`;
       if (uniquelyLocate(xpContains, el, doc)) return xpContains;
     }
+
+    // 3.4) Dropdown / List Item heuristic
+try {
+  if (['li', 'option', 'div'].includes(tag)) {
+    const textValue = normalizeText(el.textContent || '');
+    if (!isMeaningfulText(textValue)) throw new Error('No meaningful text');
+
+    // Handle <option> (native select)
+    if (el.closest('select')) {
+      const select = el.closest('select');
+      if (select.id && !looksDynamic(select.id)) {
+        const xp = `//*[@id=${q(select.id)}]//option[normalize-space(.)=${q(textValue)}]`;
+        if (uniquelyLocate(xp, el, doc)) return xp;
+      }
+    }
+
+    // Handle <ul><li> structures
+    const ulParent = el.closest('ul');
+    if (ulParent) {
+      if (ulParent.id && !looksDynamic(ulParent.id)) {
+        const xp = `//ul[@id=${q(ulParent.id)}]//li[normalize-space(.)=${q(textValue)}]`;
+        if (uniquelyLocate(xp, el, doc)) return xp;
+      }
+      const ulClass = (ulParent.getAttribute('class') || '').trim();
+      if (ulClass && !looksDynamic(ulClass)) {
+        const classPred = classTokenPred(ulClass, 2);
+        const xp = `//ul[${classPred}]//li[contains(normalize-space(.),${q(textValue)})]`;
+        if (uniquelyLocate(xp, el, doc)) return xp;
+      }
+    }
+
+    // Handle <div role="option" / "menuitem" etc.
+    if (el.getAttribute('role') && /(option|menuitem|listitem)/i.test(el.getAttribute('role'))) {
+      const xp = `//${tag}[@role=${q(el.getAttribute('role'))} and normalize-space(.)=${q(textValue)}]`;
+      if (uniquelyLocate(xp, el, doc)) return xp;
+    }
+
+    // Handle dropdown triggered by <button> or <label>
+    const trigger = el.closest('[aria-labelledby],[aria-expanded="true"]');
+    if (trigger) {
+      const labelId = trigger.getAttribute('aria-labelledby');
+      if (labelId) {
+        const xp = `//*[@id=${q(labelId)}]/following::*[normalize-space(.)=${q(textValue)}]`;
+        if (uniquelyLocate(xp, el, doc)) return xp;
+      }
+    }
+
+    // Fallback: text-only li/div
+    const xpText = `//${tag}[contains(normalize-space(.),${q(textValue)})]`;
+    if (uniquelyLocate(xpText, el, doc)) return xpText;
+  }
+} catch (e) { /* ignore safely */ }
+
+
+    // 3.5) Table cell heuristic (row/column + table ID/class aware)
+try {
+  if (['td', 'th'].includes(tag)) {
+    const table = el.closest('table');
+    if (!table) throw new Error('No table found');
+
+    const row = el.closest('tr');
+    if (!row) throw new Error('No row found');
+
+    // Get indexes
+    const allRows = Array.from(table.querySelectorAll(':scope > tbody > tr, :scope > tr'));
+    const rowIndex = allRows.indexOf(row) + 1;
+
+    const allCells = Array.from(row.children).filter(n => n.tagName === 'TD' || n.tagName === 'TH');
+    const colIndex = allCells.indexOf(el) + 1;
+
+    const cellText = normalizeText(el.textContent || '');
+
+    // ✅ Case 1: Table has ID — best anchor
+    if (table.id && !looksDynamic(table.id)) {
+      const xp = `//table[@id=${q(table.id)}]//tr[${rowIndex}]//${tag}[${colIndex}]`;
+      if (uniquelyLocate(xp, el, doc)) return xp;
+
+      // Try text match within this table
+      if (cellText) {
+        const xpText = `//table[@id=${q(table.id)}]//${tag}[normalize-space(translate(., '\u00A0', ' '))=${q(cellText)}]`;
+        if (uniquelyLocate(xpText, el, doc)) return xpText;
+      }
+    }
+
+    // ✅ Case 2: Table has class (non-dynamic)
+    const tableClass = (table.getAttribute('class') || '').trim();
+    if (tableClass && !looksDynamic(tableClass)) {
+      const classPred = classTokenPred(tableClass, 2);
+      if (classPred) {
+        const xp = `//table[${classPred}]//tr[${rowIndex}]//${tag}[${colIndex}]`;
+        if (uniquelyLocate(xp, el, doc)) return xp;
+      }
+    }
+
+    // ✅ Case 3: Fallback to indexed table
+    const allTables = Array.from(document.querySelectorAll('table'));
+    const tableIndex = allTables.indexOf(table) + 1;
+
+    // If text is unique, prefer it over positional
+    if (cellText) {
+      const xpText = `(//table)[${tableIndex}]//${tag}[normalize-space(translate(., '\u00A0', ' '))=${q(cellText)}]`;
+      if (uniquelyLocate(xpText, el, doc)) return xpText;
+    }
+
+    // Default positional fallback
+    const xpPos = `(//table)[${tableIndex}]//tr[${rowIndex}]/${tag}[${colIndex}]`;
+    if (uniquelyLocate(xpPos, el, doc)) return xpPos;
+  }
+} catch (e) { /* ignore safely */ }
+
 
     // 4) Label-based pairing (wrap-aware, robust)
     try {
@@ -305,24 +418,24 @@
             // direct child?
             const directChild = Array.from(labelNode.children).indexOf(el) !== -1;
             if (directChild) {
-              const xp = `//label[normalize-space(.)=${q(baseText)}]/input`;
+              const xp = `//label[normalize-space(translate(., '\u00A0', ' '))=${q(baseText)}]/input`;
               if (uniquelyLocate(xp, el, doc)) return xp;
             }
             // fallback to descendant
-            const xpDesc = `//label[normalize-space(.)=${q(baseText)}]//${tag}`;
+            const xpDesc = `//label[normalize-space(translate(., '\u00A0', ' '))=${q(baseText)}]//${tag}`;
             if (uniquelyLocate(xpDesc, el, doc)) return xpDesc;
           }
 
           // otherwise try label-following patterns (separate label)
-          const xp1 = `//label[normalize-space(.)=${q(baseText)}]/following::${tag}[1]`;
+          const xp1 = `//label[normalize-space(translate(., '\u00A0', ' '))=${q(baseText)}]/following::${tag}[1]`;
           if (uniquelyLocate(xp1, el, doc)) return xp1;
-          const xp2 = `//label[contains(normalize-space(.),${q(baseText)})]/following::${tag}[1]`;
+          const xp2 = `//label[contains(normalize-space(translate(., '\u00A0', ' ')),${q(baseText)})]/following::${tag}[1]`;
           if (uniquelyLocate(xp2, el, doc)) return xp2;
 
           // also try ancestor-based label -> descendant (covers label inside wrapper above input)
-          const xp3 = `//label[normalize-space(.)=${q(baseText)}]/ancestor::*[position()<=3]//${tag}`;
+          const xp3 = `//label[normalize-space(translate(., '\u00A0', ' '))=${q(baseText)}]/ancestor::*[position()<=3]//${tag}`;
           if (uniquelyLocate(xp3, el, doc)) return xp3;
-          const xp4 = `//label[contains(normalize-space(.),${q(baseText)})]/ancestor::*[position()<=3]//${tag}`;
+          const xp4 = `//label[contains(normalize-space(translate(., '\u00A0', ' ')),${q(baseText)})]/ancestor::*[position()<=3]//${tag}`;
           if (uniquelyLocate(xp4, el, doc)) return xp4;
         }
       }
@@ -420,8 +533,208 @@
     return buildAbsolutePath(el);
   }
 
-  window.SmartXpathBuilder = {
-    getRobustXPath: getRobustXPath,
-    getRobustXpath: getRobustXPath
+  function simplifyXpath(el, doc){
+    const xpath = getRobustXPath(el, doc);
+    try {
+    if (!xpath || !el) return xpath;
+
+    const tag = el.tagName ? el.tagName.toLowerCase() : '*';
+    const text = (el.textContent || '').trim();
+    const shortText = text.slice(0, Math.min(40, text.length));
+
+    // 1️⃣ Simplify "class + text" → "text only"
+    if (xpath.includes('@class') && shortText) {
+      const simpler = `//${tag}[contains(normalize-space(.), ${q(shortText)})]`;
+      if (uniquelyLocate(simpler, el, doc)) return simpler;
+    }
+
+    // 2️⃣ Simplify "id + text" → "id only"
+    if (xpath.includes('@id')) {
+      const simpler = `//*[@id=${q(el.id)}]`;
+      if (uniquelyLocate(simpler, el, doc)) return simpler;
+    }
+
+    // 3️⃣ Simplify redundant translate() if not needed
+    if (xpath.includes('translate(.,')) {
+      const cleaner = xpath.replace(/translate\(\.,\s*'\\u00A0',\s*' '\)/g, '.');
+      if (uniquelyLocate(cleaner, el, doc)) return cleaner;
+    }
+
+  } catch (e) {
+    console.warn('Simplify failed:', e);
+  }
+  return xpath;
+  }
+
+    // ---------- Base pattern generator (non-unique, reusable) ----------
+    // ---------- Base pattern generator (non-unique, reusable) ----------
+  function buildBasePattern(el, doc) {
+    if (!el) throw new Error('Element not provided');
+    const tag = el.tagName ? el.tagName.toLowerCase() : '*';
+    const text = normalizeText(el.textContent || '');
+    const shortText = text ? text.slice(0, Math.min(40, text.length)) : '';
+
+    // 1️⃣ Direct ID
+    if (el.id && !looksDynamic(el.id)) {
+      return `//*[@id=${q(el.id)}]`;
+    }
+
+    // 2️⃣ Dropdown / list-like elements
+    if (['li', 'option', 'div'].includes(tag) && isMeaningfulText(shortText)) {
+      // Native <option> under <select>
+      if (el.closest('select')) {
+        const sel = el.closest('select');
+        if (sel.id && !looksDynamic(sel.id)) {
+          return `//*[@id=${q(sel.id)}]//option[normalize-space(.)=${q(shortText)}]`;
+        }
+      }
+
+      // <ul><li>
+      const ul = el.closest('ul');
+      if (ul) {
+        if (ul.id && !looksDynamic(ul.id)) {
+          return `//ul[@id=${q(ul.id)}]//li[normalize-space(.)=${q(shortText)}]`;
+        }
+        const cls = (ul.getAttribute('class') || '').trim();
+        if (cls && !looksDynamic(cls)) {
+          const pred = classTokenPred(cls, 2);
+          return `//ul[${pred}]//li[contains(normalize-space(.),${q(shortText)})]`;
+        }
+      }
+
+      // <div role="option/menuitem/listitem">
+      const role = el.getAttribute('role');
+      if (role && /(option|menuitem|listitem)/i.test(role)) {
+        return `//${tag}[@role=${q(role)} and contains(normalize-space(.),${q(shortText)})]`;
+      }
+
+      return `//${tag}[contains(normalize-space(.),${q(shortText)})]`;
+    }
+
+    // 3️⃣ Table cells
+    if (['td', 'th'].includes(tag)) {
+      const table = el.closest('table');
+      const cellText = normalizeText(el.textContent || '');
+      if (table && table.id && !looksDynamic(table.id)) {
+        return `//table[@id=${q(table.id)}]//${tag}[normalize-space(.)=${q(cellText)}]`;
+      }
+      if (cellText) return `//${tag}[normalize-space(.)=${q(cellText)}]`;
+    }
+
+    // 4️⃣ Label-wrapped or label-associated inputs
+    if (['input', 'textarea', 'select'].includes(tag)) {
+      // (a) Explicit label via for="id"
+      if (el.id) {
+        const labelNode = doc.querySelector(`label[for="${el.id}"]`);
+        if (labelNode) {
+          const labelText = normalizeText(labelNode.textContent || '');
+          if (isMeaningfulText(labelText)) {
+            return `//label[normalize-space(.)=${q(labelText)}]/${tag}`;
+          }
+        }
+      }
+
+      // (b) Implicit label wrapper <label>...</label>
+      const labelWrap = el.closest('label');
+      if (labelWrap) {
+        const labelText = normalizeText(labelWrap.textContent || '');
+        if (isMeaningfulText(labelText)) {
+          return `//label[normalize-space(.)=${q(labelText)}]//${tag}`;
+        }
+      }
+
+      // (c) Nearby label above or in same container
+      let node = el.parentElement;
+      for (let depth = 0; node && depth < 3; depth++, node = node.parentElement) {
+        const labels = node.querySelectorAll('label');
+        for (const l of labels) {
+          const lblText = normalizeText(l.textContent || '');
+          if (isMeaningfulText(lblText)) {
+            const children = Array.from(node.querySelectorAll('*'));
+            if (children.indexOf(l) < children.indexOf(el)) {
+              return `//label[contains(normalize-space(.),${q(lblText)})]/following::${tag}[1]`;
+            }
+          }
+        }
+      }
+    }
+
+    // 5️⃣ General text-based fallback
+    if (isMeaningfulText(shortText)) {
+      return `//${tag}[contains(normalize-space(.),${q(shortText)})]`;
+    }
+
+    // 6️⃣ Class-based fallback
+    const cls = (el.getAttribute('class') || '').trim();
+    if (cls && !looksDynamic(cls)) {
+      const pred = classTokenPred(cls, 2);
+      return `//${tag}[${pred}]`;
+    }
+
+    // 7️⃣ Absolute fallback
+    return buildAbsolutePath(el);
+  }
+
+
+
+    function countMatches(xpath, el, doc) {
+    try {
+      const root = getXPathRoot(el, doc);
+      const res = root.evaluate(xpath, root, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
+      return res.snapshotLength;
+    } catch (e) {
+      return 0;
+    }
+  }
+
+  function findElementIndex(xpath, el, doc) {
+    try {
+      const root = getXPathRoot(el, doc);
+      const res = root.evaluate(xpath, root, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
+      for (let i = 0; i < res.snapshotLength; i++) {
+        if (res.snapshotItem(i) === el) return i + 1; // 1-based index
+      }
+    } catch (e) {}
+    return 1;
+  }
+
+
+     function getXPathVariants(el, doc) {
+    // Always compute the simplified unique version directly
+    const uniqueSimplified = simplifyXpath(el, doc);
+
+    // Build a general base pattern (non-unique)
+    const base = buildBasePattern(el, doc);
+    if (!base) {
+      return {
+        unique: uniqueSimplified || '',
+        indexed: '',
+        list: ''
+      };
+    }
+
+    // Count how many elements match this base
+    const count = countMatches(base, el, doc);
+    const index = findElementIndex(base, el, doc);
+
+    // Indexed version (when duplicates exist)
+    const indexed = count > 1 ? `(${base})[${index}]` : base;
+
+    // List version (general reusable pattern)
+    const list = base;
+
+    // ✅ Always return simplifyXpath() output as the 'unique' one
+    return {
+      unique: uniqueSimplified,
+      indexed: indexed,
+      list: list
+    };
+  }
+
+
+
+    window.SmartXpathBuilder = {
+    getXPathVariants: getXPathVariants
   };
+
 })();

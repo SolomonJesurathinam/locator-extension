@@ -3,7 +3,11 @@
   "description": "Overlay tool to generate XPath, CSS, and Page Object snippets.",
   "version": "1.0",
   "manifest_version": 3,
-  "permissions": ["scripting", "activeTab", "clipboardWrite"],
+  "permissions": [
+    "scripting",
+    "activeTab",
+    "clipboardWrite"
+  ],
   "action": {
     "default_title": "Locator Tool",
     "default_icon": {
@@ -17,8 +21,24 @@
   },
   "web_accessible_resources": [
     {
-      "resources": ["NameGenerator.js","overlay.js", "ui.js", "locatorBuilder.js", "utils.js", "locator.js","SmartXpathBuilder.js"],
-      "matches": ["<all_urls>"]
+      "resources": [
+        "NameGenerator.js",
+        "overlay.js",
+        "ui.js",
+        "locatorBuilder.js",
+        "utils.js",
+        "locator.js",
+        "xpath/start.js",
+      "xpath/helpers1.js",
+      "xpath/helpers2.js",
+      "xpath/dom.js",
+      "xpath/ancestor.js",
+      "xpath/main.js",
+      "SmartXpathBuilder.js"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
     }
   ]
 }
