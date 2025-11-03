@@ -1,13 +1,10 @@
 {
-  "name": "Locator Tool",
-  "description": "Overlay tool to generate XPath, CSS, and Page Object snippets.",
-  "version": "1.0",
   "manifest_version": 3,
-  "permissions": [
-    "scripting",
-    "activeTab",
-    "clipboardWrite"
-  ],
+  "name": "Locator Tool",
+  "version": "2.0",
+  "description": "Locator Helper with full UI in the Chrome side panel.",
+  "permissions": ["activeTab", "scripting", "sidePanel", "clipboardWrite"],
+  "background": { "service_worker": "background.js" },
   "action": {
     "default_title": "Locator Tool",
     "default_icon": {
@@ -16,18 +13,16 @@
       "128": "icons/icon128.png"
     }
   },
-  "background": {
-    "service_worker": "background.js"
-  },
+  "side_panel": { "default_path": "panel.html" },
   "web_accessible_resources": [
     {
       "resources": [
-        "NameGenerator.js",
+        "utils.js",
+        "locatorBuilder.js",
         "overlay.js",
         "ui.js",
-        "locatorBuilder.js",
-        "utils.js",
         "locator.js",
+        "NameGenerator.js",
         "xpath/constants.js",
         "xpath/helpers.js",
         "xpath/xpath-utils.js",
@@ -36,9 +31,7 @@
         "xpath/variant-generator.js",
         "xpath/main.js"
       ],
-      "matches": [
-        "<all_urls>"
-      ]
+      "matches": ["<all_urls>"]
     }
   ]
 }

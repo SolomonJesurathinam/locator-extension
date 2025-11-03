@@ -1,4 +1,5 @@
 // helpers.js
+(function () {
 window.SmartXpathCore = window.SmartXpathCore || {};
 const { MAX_TEXT_LENGTH } = SmartXpathCore.constants;
 
@@ -38,3 +39,5 @@ function looksDynamic(v) {
 }
 
 SmartXpathCore.helpers = { q, normalizeText, isMeaningfulText, looksDynamic };
+})();
+
