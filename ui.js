@@ -79,32 +79,53 @@ function unhighlightElement() {
 
 
   // === Toast notifications ===
-  function showToast(message, isError = false) {
-    const toast = document.createElement("div");
-    toast.textContent = message;
-    toast.style.position = "fixed";
-    toast.style.bottom = "20px";
-    toast.style.left = "50%";
-    toast.style.transform = "translateX(-50%)";
-    toast.style.background = isError ? "#f33" : "#0f0";
-    toast.style.color = isError ? "#fff" : "#000";
-    toast.style.padding = "8px 16px";
-    toast.style.borderRadius = "6px";
-    toast.style.fontSize = "13px";
-    toast.style.fontFamily = "monospace";
-    toast.style.zIndex = "2147483647";
-    toast.style.boxShadow = "0 4px 10px rgba(0,0,0,.4)";
+function showToast(message, isError = false) {
+  const toast = document.createElement("div");
+  toast.textContent = message;
+
+  // Base styles
+  Object.assign(toast.style, {
+    position: "fixed",
+    bottom: "22px",
+    left: "50%",
+    transform: "translateX(-50%)",
+    background: isError ? "#ff4c4c" : "#3fff68",
+    color: isError ? "#fff" : "#000",
+    padding: "9px 18px",
+    borderRadius: "10px",
+    fontSize: "13px",
+    fontFamily: "'JetBrains Mono', Consolas, monospace",
+    fontWeight: "500",
+    letterSpacing: "0.3px",
+    zIndex: "2147483647",
+    boxShadow: "0 6px 16px rgba(0,0,0,0.45)",
+    opacity: "0",
+    transition: "opacity 0.35s ease, transform 0.25s ease",
+    pointerEvents: "none", // avoid blocking clicks
+    textAlign: "center",
+    maxWidth: "80%",
+    whiteSpace: "nowrap",
+  });
+
+  // Subtle initial transform for slide-up animation
+  toast.style.transform = "translateX(-50%) translateY(10px)";
+
+  document.body.appendChild(toast);
+
+  // Animate in
+  requestAnimationFrame(() => {
+    toast.style.opacity = "1";
+    toast.style.transform = "translateX(-50%) translateY(0)";
+  });
+
+  // Fade out after 1.6s
+  setTimeout(() => {
     toast.style.opacity = "0";
-    toast.style.transition = "opacity 0.3s ease";
+    toast.style.transform = "translateX(-50%) translateY(10px)";
+    setTimeout(() => toast.remove(), 450);
+  }, 1600);
+}
 
-    document.body.appendChild(toast);
-    requestAnimationFrame(() => { toast.style.opacity = "1"; });
-
-    setTimeout(() => {
-      toast.style.opacity = "0";
-      setTimeout(() => toast.remove(), 400);
-    }, 1500);
-  }
 
   return { init, stop, clearAll, close };
 })();

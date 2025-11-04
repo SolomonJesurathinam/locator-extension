@@ -14,29 +14,64 @@ let capturing = false;
 // ===== helpers (matching your old UI behaviours) =====
 function showToast(msg, error = false) {
   const t = document.getElementById("toast");
+  if (!t) return;
+
   t.textContent = msg;
-  t.style.background = error ? "#f33" : "#0f0";
+  t.style.background = error ? "#ff4c4c" : "#3fff68";
   t.style.color = error ? "#fff" : "#000";
-  t.style.opacity = "1";
-  setTimeout(() => (t.style.opacity = "0"), 1400);
+  t.style.padding = "9px 18px";
+  t.style.borderRadius = "10px";
+  t.style.fontFamily = "'JetBrains Mono', Consolas, monospace";
+  t.style.fontSize = "13px";
+  t.style.fontWeight = "500";
+  t.style.letterSpacing = "0.3px";
+  t.style.bottom = "22px";
+  t.style.left = "50%";
+  t.style.transform = "translateX(-50%) translateY(10px)";
+  t.style.position = "fixed";
+  t.style.boxShadow = "0 6px 16px rgba(0,0,0,0.45)";
+  t.style.transition = "opacity 0.35s ease, transform 0.25s ease";
+  t.style.opacity = "0";
+  t.style.pointerEvents = "none";
+  t.style.zIndex = "2147483647";
+
+  // Animate in
+  requestAnimationFrame(() => {
+    t.style.opacity = "1";
+    t.style.transform = "translateX(-50%) translateY(0)";
+  });
+
+  // Animate out after 1.6s
+  setTimeout(() => {
+    t.style.opacity = "0";
+    t.style.transform = "translateX(-50%) translateY(10px)";
+  }, 1600);
 }
+
 
 async function copyText(text) {
   try {
+    // Modern async clipboard API (requires "clipboardWrite" permission)
     await navigator.clipboard.writeText(text);
     showToast("Copied!");
-  } catch {
-    const ta = document.createElement("textarea");
-    ta.value = text;
-    ta.style.position = "fixed";
-    ta.style.left = "-9999px";
-    document.body.appendChild(ta);
-    ta.select();
-    document.execCommand("copy");
-    ta.remove();
-    showToast("Copied!");
+  } catch (err) {
+    console.warn("[Locator] Clipboard API failed:", err.message);
+
+    try {
+      // Fallback: use ClipboardItem API (Chrome 66+, safer)
+      const blob = new Blob([text], { type: "text/plain" });
+      await navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]);
+      showToast("Copied!");
+    } catch (fallbackErr) {
+      console.warn("[Locator] ClipboardItem fallback failed:", fallbackErr.message);
+
+      // Final graceful fallback: prompt (non-deprecated, user-safe)
+      const manual = prompt("Copy the following text manually:", text);
+      if (manual !== null) showToast("Ready to paste!");
+    }
   }
 }
+
 
 // ===== create box sections (same as your original UI) =====
 function createBox({ title, content, isPOM = false, listContent = null }) {
@@ -51,6 +86,7 @@ function createBox({ title, content, isPOM = false, listContent = null }) {
   pre.textContent = content || "";
   box.appendChild(pre);
 
+  // === Copy Button ===
   const copyBtn = document.createElement("button");
   copyBtn.className = "copy";
   copyBtn.textContent = "Copy";
@@ -60,40 +96,23 @@ function createBox({ title, content, isPOM = false, listContent = null }) {
   };
   box.appendChild(copyBtn);
 
+  // === Optional POM controls ===
   if (isPOM) {
     const row = document.createElement("div");
     row.style.marginTop = "8px";
+    row.style.display = "flex";
+    row.style.gap = "8px";
 
     const add = document.createElement("button");
     add.className = "btn y";
     add.textContent = "Add To List";
-    add.style.marginRight = "8px";
     add.onclick = () => {
       window.__locatorList = window.__locatorList || [];
       window.__locatorList.push(pre.textContent);
       showToast("Added to list!");
     };
-
-    const toggle = document.createElement("button");
-    toggle.className = "btn y";
-    toggle.textContent = "Switch -> List<WebElement>";
-    let showingList = false;
-    toggle.onclick = () => {
-      if (!listContent) return;
-      if (!showingList) {
-        pre.textContent = listContent;
-        toggle.textContent = "Switch -> WebElement";
-        showToast("Converted to List<WebElement>");
-      } else {
-        pre.textContent = content;
-        toggle.textContent = "Switch -> List<WebElement>";
-        showToast("Converted to WebElement");
-      }
-      showingList = !showingList;
-    };
-
     row.appendChild(add);
-    row.appendChild(toggle);
+
     box.appendChild(row);
   }
 
@@ -104,22 +123,42 @@ function renderGroup(group) {
   const container = document.getElementById("list");
   container.innerHTML = "";
 
-  container.appendChild(
-    createBox({
-      title: "XPath",
-      content: group.xpathRaw || ""
-    })
-  );
+  // ====== XPath Section ======
+  container.appendChild(createBox({
+    title: "Unique XPath",
+    content: group.xpathUnique || ""
+  }));
 
-  container.appendChild(
-    createBox({
-      title: "POM (XPath)",
-      content: group.xpathSnippet || "",
-      isPOM: true,
-      listContent: group.listXpathSnippet || ""
-    })
-  );
+  container.appendChild(createBox({
+    title: "Indexed XPath",
+    content: group.xpathIndexed || ""
+  }));
+
+  container.appendChild(createBox({
+    title: "List XPath",
+    content: group.xpathList || ""
+  }));
+
+  // ====== POM Section ======
+  container.appendChild(createBox({
+    title: "POM (Unique XPath)",
+    content: group.pomUniqueSnippet || "",
+    isPOM: true
+  }));
+
+  container.appendChild(createBox({
+    title: "POM (Indexed XPath)",
+    content: group.pomIndexedSnippet || "",
+    isPOM: true
+  }));
+
+  container.appendChild(createBox({
+    title: "POM (List XPath)",
+    content: group.pomListSnippet || "",
+    isPOM: true
+  }));
 }
+
 
 function asEscapedList(list) {
   return (list || [])
@@ -173,7 +212,7 @@ async function injectAllScripts() {
   window.__locatorList = window.__locatorList || [];
   try {
     await injectAllScripts();
-    showToast("Scripts ready. Click 'Start' to capture.");
+    showToast("Click 'Start' to capture.");
   } catch (err) {
     console.log("[Locator] Initial injection skipped:", err.message);
   }
@@ -188,7 +227,7 @@ async function injectAllScripts() {
         btn.textContent = "Start";
         btn.classList.remove("r");
         btn.classList.add("g");
-        showToast("Scripts reinjected after navigation.");
+        showToast("Click 'Start' to capture.");
       } catch (err) {
         console.log("[Locator] Reinjection skipped:", err.message);
       }
@@ -268,13 +307,57 @@ document.getElementById("clearBtn").onclick = async () => {
 
 // ✅ Show List
 document.getElementById("showListBtn").onclick = () => {
+  if (!window.__locatorList || window.__locatorList.length === 0) {
+    showToast("No locators saved yet.");
+    return;
+  }
+
   const escaped = asEscapedList(window.__locatorList);
-  const win = window.open("", "_blank");
-  win.document.write(
-    "<pre style='font-family:monospace;font-size:13px;'>" + escaped + "</pre>"
+
+  const blob = new Blob(
+    [
+      `<html>
+        <head>
+          <title>Saved Locators</title>
+          <style>
+            body {
+              font-family: monospace;
+              font-size: 13px;
+              line-height: 1.4;
+              background: #111;
+              color: #0f0;
+              padding: 16px;
+              margin: 0;
+              white-space: pre; /* 🧠 preserves code formatting without extra spaces */
+            }
+            h3 {
+              margin: 0 0 12px 0;
+              color: #fff;
+              font-weight: 600;
+              font-size: 15px;
+            }
+            hr {
+              border: 0;
+              border-top: 1px solid #333;
+              margin: 12px 0;
+            }
+          </style>
+        </head>
+        <body>
+          <h3>Saved Locators</h3>
+          <hr />
+${escaped.trim()}
+        </body>
+      </html>`
+    ],
+    { type: "text/html" }
   );
-  win.document.title = "Saved Locators";
+
+  const url = URL.createObjectURL(blob);
+  window.open(url, "_blank", "width=700,height=600");
 };
+
+
 
 // ✅ Clear List
 document.getElementById("clearListBtn").onclick = () => {

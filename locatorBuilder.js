@@ -3,56 +3,55 @@ window.LocatorBuilder = (function () {
   function buildPOM(el, pageName = null) {
     if (!el) return null;
 
+    // --- Get all XPath variants from SmartXpathBuilder ---
     const result = SmartXpathBuilder.getXPathVariants(el, document);
-    console.log(result.unique);   // simplified unique XPath
-    console.log(result.indexed);  // index-based XPath
-    console.log(result.list);     // general list XPath
 
-    let xpath = result.unique;
+    // Logs for debug
+    console.log("[LocatorBuilder] Unique XPath:", result.unique);
+    console.log("[LocatorBuilder] Indexed XPath:", result.indexed);
+    console.log("[LocatorBuilder] List XPath:", result.list);
 
-    // --- Generate variable name using NameGenerator ---
+    // --- Generate variable name ---
     let varName = "element";
     try {
-      varName = NameGenerator.generateName(xpath, pageName);
+      varName = NameGenerator.generateName(result.unique || result.indexed, pageName);
     } catch (e) {
       console.warn("[LocatorBuilder] NameGenerator fallback:", e);
     }
 
-    // --- Build list locators (for siblings of same tag) ---
-    let listXpath = result.list
+    // --- Prepare final values ---
+    const uniqueXpath = result.unique || "";
+    const indexedXpath = result.indexed || "";
+    const listXpath = result.list || "";
 
-    // --- Final return ---
+    // --- Build POM snippets ---
+    const uniqueSnippet = uniqueXpath
+      ? `@FindBy(xpath = "${uniqueXpath}")\nprivate WebElement ${varName};`
+      : "";
+
+    const indexedSnippet = indexedXpath
+      ? `@FindBy(xpath = "${indexedXpath}")\nprivate WebElement ${varName}Indexed;`
+      : "";
+
+    const listSnippet = listXpath
+      ? `@FindBy(xpath = "${listXpath}")\nprivate List<WebElement> ${varName}List;`
+      : "";
+
+    // --- Return all three variants and snippets ---
     return {
-      xpathRaw: xpath,
+      // raw xpaths
+      xpathUnique: uniqueXpath,
+      xpathIndexed: indexedXpath,
+      xpathList: listXpath,
 
-      xpathSnippet: `@FindBy(xpath = "${xpath}")\nprivate WebElement ${varName};`,
+      // pom snippets
+      pomUniqueSnippet: uniqueSnippet,
+      pomIndexedSnippet: indexedSnippet,
+      pomListSnippet: listSnippet,
 
-      listXpathSnippet: listXpath
-        ? `@FindBy(xpath = "${listXpath}")\nprivate List<WebElement> ${varName}List;`
-        : null,
-
+      // variable name
       varName: varName
     };
-  }
-
-  /* ---------------- Absolute fallback helpers ---------------- */
-
-  function buildAbsoluteXPath(el) {
-    if (!el || !el.tagName) return "";
-    const parts = [];
-    let node = el;
-    while (node && node.nodeType === 1 && node.tagName.toLowerCase() !== "html") {
-      const tag = node.tagName.toLowerCase();
-      let idx = 1;
-      let sib = node.previousElementSibling;
-      while (sib) {
-        if (sib.tagName && sib.tagName.toLowerCase() === tag) idx++;
-        sib = sib.previousElementSibling;
-      }
-      parts.unshift(`${tag}[${idx}]`);
-      node = node.parentElement;
-    }
-    return "/" + parts.join("/");
   }
 
   return { buildPOM };
