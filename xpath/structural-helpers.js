@@ -50,10 +50,11 @@ function findStableAncestor(el, maxUp = 8, doc) {
 function findStableRelation(el, maxDepth = 6, doc) {
   const { q, normalizeText, looksDynamic, isMeaningfulText } = SmartXpathCore.helpers;
   const { classTokenPred, uniquelyLocate, getXPathRoot } = SmartXpathCore.xpathUtils;
+  const { findStableAncestor } = SmartXpathCore.structural;
   const rootDoc = getXPathRoot(el, doc);
   const tag = el.tagName ? el.tagName.toLowerCase() : "*";
 
-  // Import the same number-stripper used in robustXPath
+  // Utility to strip dynamic number patterns (e.g. "All Cases (197)")
   function stripDynamicNumbers(str) {
     if (!str) return str;
     let clean = str.replace(/\(\s*\d{1,3}(?:,\d{3})*\s*\)/g, ""); // removes "(123)" or "(1,234)"
@@ -64,7 +65,7 @@ function findStableRelation(el, maxDepth = 6, doc) {
   if (!el || !el.parentElement) return null;
   const parent = el.parentElement;
 
-  // 1️⃣ Direct siblings
+  // 1️⃣ Direct siblings with text anchors
   const siblings = Array.from(parent.children).filter((n) => n !== el);
   for (const sib of siblings) {
     const sibTag = sib.tagName ? sib.tagName.toLowerCase() : "*";
@@ -77,7 +78,7 @@ function findStableRelation(el, maxDepth = 6, doc) {
       if (uniquelyLocate(xp2, el, rootDoc)) return { node: sib, xpath: xp2 };
     }
 
-    // check sibling’s child items for text anchors
+    // Sibling’s child text anchors
     const sibChildTexts = Array.from(sib.querySelectorAll("*"))
       .map((c) => stripDynamicNumbers(normalizeText(c.textContent || "").trim()))
       .filter((t) => isMeaningfulText(t) && t.length < 80);
@@ -86,6 +87,42 @@ function findStableRelation(el, maxDepth = 6, doc) {
       const xp3 = `//${sibTag}[.//*[normalize-space(.)=${q(t)}]]/following-sibling::${tag}[1]`;
       if (uniquelyLocate(xp3, el, rootDoc)) return { node: sib, xpath: xp3 };
     }
+  }
+
+  // 🧩 1.5) Handle non-text siblings like custom radio/checkbox UIs
+  try {
+    const cls = el.getAttribute("class") || "";
+    // check if this element visually represents a radio/checkbox
+    if (/\b(radio|checkbox|tick|check|option)\b/i.test(cls)) {
+      const inputSibling = parent.querySelector("input[type='radio'], input[type='checkbox']");
+      if (inputSibling) {
+        const type = inputSibling.getAttribute("type");
+        const val = inputSibling.getAttribute("value");
+        const name = inputSibling.getAttribute("name");
+        const id = inputSibling.getAttribute("id");
+
+        // Optionally include ancestor context if stable
+        const ancInfo = findStableAncestor(el, 6);
+        const basePrefix = ancInfo?.xpath ? `${ancInfo.xpath}//` : "";
+
+        if (id && !looksDynamic(id)) {
+          const xp = `${basePrefix}//*[@id=${q(id)}]/../${tag}`;
+          if (uniquelyLocate(xp, el, rootDoc)) return { node: inputSibling, xpath: xp };
+        }
+
+        if (name && val) {
+          const xp = `${basePrefix}input[@type=${q(type)} and @name=${q(name)} and @value=${q(val)}]/../${tag}`;
+          if (uniquelyLocate(xp, el, rootDoc)) return { node: inputSibling, xpath: xp };
+        }
+
+        if (name) {
+          const xp = `${basePrefix}input[@type=${q(type)} and @name=${q(name)}]/../${tag}`;
+          if (uniquelyLocate(xp, el, rootDoc)) return { node: inputSibling, xpath: xp };
+        }
+      }
+    }
+  } catch (e) {
+    console.warn("[Locator] Non-text sibling relation check failed:", e);
   }
 
   // 2️⃣ Parent’s sibling’s child anchors
@@ -125,6 +162,7 @@ function findStableRelation(el, maxDepth = 6, doc) {
 
   return null;
 }
+
 
 
 SmartXpathCore.structural = { findStableAncestor, findStableRelation };
