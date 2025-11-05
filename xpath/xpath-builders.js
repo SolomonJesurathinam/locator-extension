@@ -506,6 +506,22 @@ function cleanNormalizedText(str) {
       }
     }
 
+    //5.5 Try sibling-based relation as a fallback
+      try {
+    const relInfo = SmartXpathCore.structural.findStableRelation(el, 3, doc);
+    if (relInfo) {
+      const base = relInfo.xpath;
+      if (allowText && isMeaningfulText(shortText)) {
+        const xp1 = `${base}[contains(normalize-space(.),${q(shortText)})]`;
+        if (uniquelyLocate(xp1, el, doc)) return xp1;
+      }
+      if (uniquelyLocate(base, el, doc)) return base;
+    }
+  } catch (e) {
+    console.log("[Locator] Relation-based XPath generation skipped:", e.message);
+  }
+
+
     // 6) Parent + child hybrid (scan up)
     try {
       const MAX_SCAN_UP = 6;

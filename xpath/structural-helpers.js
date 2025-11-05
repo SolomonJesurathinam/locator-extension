@@ -47,5 +47,85 @@ function findStableAncestor(el, maxUp = 8, doc) {
   return null;
 }
 
-SmartXpathCore.structural = { findStableAncestor };
+function findStableRelation(el, maxDepth = 3, doc) {
+  const { q, normalizeText, looksDynamic, isMeaningfulText } = SmartXpathCore.helpers;
+  const { classTokenPred, uniquelyLocate, getXPathRoot } = SmartXpathCore.xpathUtils;
+  const rootDoc = getXPathRoot(el, doc);
+  const tag = el.tagName ? el.tagName.toLowerCase() : "*";
+
+  // Import the same number-stripper used in robustXPath
+  function stripDynamicNumbers(str) {
+    if (!str) return str;
+    let clean = str.replace(/\(\s*\d{1,3}(?:,\d{3})*\s*\)/g, ""); // removes "(123)" or "(1,234)"
+    clean = clean.replace(/[:\-]\s*\d+$/, ""); // removes ": 99" or "- 42"
+    return clean.trim();
+  }
+
+  if (!el || !el.parentElement) return null;
+  const parent = el.parentElement;
+
+  // 1️⃣ Direct siblings
+  const siblings = Array.from(parent.children).filter((n) => n !== el);
+  for (const sib of siblings) {
+    const sibTag = sib.tagName ? sib.tagName.toLowerCase() : "*";
+    const sibText = stripDynamicNumbers(normalizeText(sib.textContent || "").trim());
+    if (isMeaningfulText(sibText) && sibText.length < 80) {
+      const xp1 = `//${sibTag}[normalize-space(.)=${q(sibText)}]/following-sibling::${tag}[1]`;
+      if (uniquelyLocate(xp1, el, rootDoc)) return { node: sib, xpath: xp1 };
+
+      const xp2 = `//${sibTag}[contains(normalize-space(.),${q(sibText)})]/following-sibling::${tag}[1]`;
+      if (uniquelyLocate(xp2, el, rootDoc)) return { node: sib, xpath: xp2 };
+    }
+
+    // check sibling’s child items for text anchors
+    const sibChildTexts = Array.from(sib.querySelectorAll("*"))
+      .map((c) => stripDynamicNumbers(normalizeText(c.textContent || "").trim()))
+      .filter((t) => isMeaningfulText(t) && t.length < 80);
+
+    for (const t of sibChildTexts) {
+      const xp3 = `//${sibTag}[.//*[normalize-space(.)=${q(t)}]]/following-sibling::${tag}[1]`;
+      if (uniquelyLocate(xp3, el, rootDoc)) return { node: sib, xpath: xp3 };
+    }
+  }
+
+  // 2️⃣ Parent’s sibling’s child anchors
+  let ancestor = parent;
+  for (let depth = 0; ancestor && depth < maxDepth; depth++, ancestor = ancestor.parentElement) {
+    const parentSiblings = Array.from(ancestor.parentElement?.children || []).filter(
+      (n) => n !== ancestor
+    );
+
+    for (const sib of parentSiblings) {
+      const sibTag = sib.tagName ? sib.tagName.toLowerCase() : "*";
+      const sibTexts = Array.from(sib.querySelectorAll("*"))
+        .map((n) => stripDynamicNumbers(normalizeText(n.textContent || "").trim()))
+        .filter((t) => isMeaningfulText(t) && t.length < 80);
+
+      for (const t of sibTexts) {
+        const xp = `//${sibTag}[.//*[normalize-space(.)=${q(t)}]]/following::${tag}[1]`;
+        if (uniquelyLocate(xp, el, rootDoc)) return { node: sib, xpath: xp };
+      }
+    }
+  }
+
+  // 3️⃣ Common container relations (shared parent anchors)
+  try {
+    const container = el.closest("*:not(html,body)");
+    if (container) {
+      const texts = Array.from(container.querySelectorAll("*"))
+        .map((n) => stripDynamicNumbers(normalizeText(n.textContent || "").trim()))
+        .filter((t) => isMeaningfulText(t) && t.length < 80);
+
+      for (const t of texts) {
+        const xp = `//*[normalize-space(.)=${q(t)}]/ancestor::*[position()<=3]//${tag}`;
+        if (uniquelyLocate(xp, el, rootDoc)) return { node: container, xpath: xp };
+      }
+    }
+  } catch (e) {}
+
+  return null;
+}
+
+
+SmartXpathCore.structural = { findStableAncestor, findStableRelation };
 })();
