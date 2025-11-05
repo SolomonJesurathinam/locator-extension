@@ -47,20 +47,20 @@
   }
 
   function stripDynamicNumbers(str) {
-  if (!str) return str;
-  // remove "(123)" or "( 1,234 )" or "(0)" patterns
-  let clean = str.replace(/\(\s*\d{1,3}(?:,\d{3})*\s*\)/g, '');
-  // remove trailing counts like "- 42", ": 99"
-  clean = clean.replace(/[:\-]\s*\d+$/, '');
-  // trim extra spaces
-  return clean.trim();
-}
+    if (!str) return str;
+    // remove "(123)" or "( 1,234 )" or "(0)" patterns
+    let clean = str.replace(/\(\s*\d{1,3}(?:,\d{3})*\s*\)/g, '');
+    // remove trailing counts like "- 42", ": 99"
+    clean = clean.replace(/[:\-]\s*\d+$/, '');
+    // trim extra spaces
+    return clean.trim();
+  }
 
-// wrap normalizeText to auto-remove dynamic numeric counts
-function cleanNormalizedText(str) {
-  const norm = normalizeText(str || "");
-  return stripDynamicNumbers(norm);
-}
+  // wrap normalizeText to auto-remove dynamic numeric counts
+  function cleanNormalizedText(str) {
+    const norm = normalizeText(str || "");
+    return stripDynamicNumbers(norm);
+  }
 
 
 
@@ -169,78 +169,73 @@ function cleanNormalizedText(str) {
       }
     }
 
-    // 2.6 Radio / Checkbox heuristic (attribute-first, no text)
-    if (tag === "input") {
+    // 2.6 Radio / Checkbox heuristic (handles input, span, div)
+    {
       const type = (el.getAttribute("type") || "").toLowerCase();
-      if (type === "radio" || type === "checkbox") {
-        const name = el.getAttribute("name");
-        const id = el.getAttribute("id");
-        const value = el.getAttribute("value");
-        const role = el.getAttribute("role");
-        const cls = el.getAttribute("class") || "";
-        const stable = stableClassTokens(cls, 3);
+      const role = (el.getAttribute("role") || "").toLowerCase();
+      const cls = el.getAttribute("class") || "";
+      const tag = el.tagName ? el.tagName.toLowerCase() : "";
+      const name = el.getAttribute("name");
+      const id = el.getAttribute("id");
+      const value = el.getAttribute("value");
 
-        // ✅ 1) Use explicit ID first
+      const stable = stableClassTokens(cls, 3);
+
+      // ✅ detect input, span, or div that behaves like radio/checkbox
+      const isRadioLike =
+        (tag === "input" && (type === "radio" || type === "checkbox")) ||
+        (role && /(radio|checkbox)/i.test(role)) ||
+        (cls && /\b(radio|checkbox|check|tick|option)\b/i.test(cls));
+
+      if (isRadioLike) {
+        // ✅ 1) Use explicit ID
         if (id && !looksDynamic(id)) {
-          const xp = `//input[@id=${q(id)}]`;
+          const xp = `//*[@id=${q(id)}]`;
           if (uniquelyLocate(xp, el, doc)) return xp;
         }
 
-        // ✅ 2) Use combination: type + name + value (strongest pattern)
-        if (name && !looksDynamic(name) && value && !looksDynamic(value)) {
+        // ✅ 2) Use type + name + value for input
+        if (tag === "input" && name && value && !looksDynamic(name) && !looksDynamic(value)) {
           const xp = `//input[@type=${q(type)} and @name=${q(name)} and @value=${q(value)}]`;
           if (uniquelyLocate(xp, el, doc)) return xp;
         }
 
-        // ✅ 3) Use type + name + stable class tokens
-        if (name && !looksDynamic(name) && stable.length) {
+        // ✅ 3) Use role + stable class tokens
+        if (role && stable.length) {
           const cp = classTokenPred(stable.join(" "), 3);
-          const xp = `//input[@type=${q(type)} and @name=${q(name)} and ${cp}]`;
+          const xp = `//*[@role=${q(role)} and ${cp}]`;
           if (uniquelyLocate(xp, el, doc)) return xp;
         }
 
-        // ✅ 4) Fallback to type + name
+        // ✅ 4) Use stable class tokens alone
+        if (stable.length) {
+          const cp = classTokenPred(stable.join(" "), 3);
+          const xp = `//${tag}[${cp}]`;
+          if (uniquelyLocate(xp, el, doc)) return xp;
+        }
+
+        // ✅ 5) Use name attribute (if present)
         if (name && !looksDynamic(name)) {
-          const xp = `//input[@type=${q(type)} and @name=${q(name)}]`;
+          const xp = `//${tag}[@name=${q(name)}]`;
           if (uniquelyLocate(xp, el, doc)) return xp;
         }
 
-        // ✅ 5) Use role when available (custom widget)
-        if (role && /(checkbox|radio)/i.test(role)) {
-          const xp = `//*[@role=${q(role)}]`;
-          if (uniquelyLocate(xp, el, doc)) return xp;
-
-          if (stable.length) {
-            const cp = classTokenPred(stable.join(" "), 3);
-            const xp2 = `//*[@role=${q(role)} and ${cp}]`;
-            if (uniquelyLocate(xp2, el, doc)) return xp2;
-          }
-        }
-
-        // ✅ 6) Try parent label relation (in case label wraps or has 'for')
+        // ✅ 6) Label-based relationship (for accessibility UIs)
         const label = el.id ? doc.querySelector(`label[for="${el.id}"]`) : el.closest('label');
         if (label) {
           const labelText = normalizeText(label.textContent || "").replace(/\(\s*\d+\s*\)/g, "").trim();
           if (isMeaningfulText(labelText)) {
-            const xp = `//label[normalize-space(.)=${q(labelText)}]//input[@type=${q(type)}]`;
+            const xp = `//label[normalize-space(.)=${q(labelText)}]//*[contains(@class, 'radio') or contains(@class, 'checkbox') or @role='radio' or @role='checkbox']`;
             if (uniquelyLocate(xp, el, doc)) return xp;
           }
         }
 
-        // ✅ 7) Stable ancestor fallback
+        // ✅ 7) Stable ancestor (same as before)
         const ancInfo = SmartXpathCore.structural.findStableAncestor(el, 6);
         if (ancInfo && ancInfo.xpath) {
-          const xp = `${ancInfo.xpath}//input[@type=${q(type)}]`;
+          const xp = `${ancInfo.xpath}//${tag}`;
           if (uniquelyLocate(xp, el, doc)) return xp;
         }
-
-        // ✅ 8) Final fallback – avoid absolute if possible
-        if (name) {
-          const xp = `//input[@name=${q(name)}]`;
-          if (uniquelyLocate(xp, el, doc)) return xp;
-        }
-
-        // ⚠️ If none matched, absolute fallback will trigger automatically below.
       }
     }
 
@@ -527,19 +522,19 @@ function cleanNormalizedText(str) {
     }
 
     //5.5 Try sibling-based relation as a fallback
-      try {
-    const relInfo = SmartXpathCore.structural.findStableRelation(el, 6, doc);
-    if (relInfo) {
-      const base = relInfo.xpath;
-      if (allowText && isMeaningfulText(shortText)) {
-        const xp1 = `${base}[contains(normalize-space(.),${q(shortText)})]`;
-        if (uniquelyLocate(xp1, el, doc)) return xp1;
+    try {
+      const relInfo = SmartXpathCore.structural.findStableRelation(el, 6, doc);
+      if (relInfo) {
+        const base = relInfo.xpath;
+        if (allowText && isMeaningfulText(shortText)) {
+          const xp1 = `${base}[contains(normalize-space(.),${q(shortText)})]`;
+          if (uniquelyLocate(xp1, el, doc)) return xp1;
+        }
+        if (uniquelyLocate(base, el, doc)) return base;
       }
-      if (uniquelyLocate(base, el, doc)) return base;
+    } catch (e) {
+      console.log("[Locator] Relation-based XPath generation skipped:", e.message);
     }
-  } catch (e) {
-    console.log("[Locator] Relation-based XPath generation skipped:", e.message);
-  }
 
 
     // 6) Parent + child hybrid (scan up)
