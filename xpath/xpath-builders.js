@@ -194,6 +194,52 @@
           if (uniquelyLocate(xp, el, doc)) return xp;
         }
 
+        // 🧩 1.5) Handle non-text siblings like custom radio/checkbox UIs
+        try {
+          const cls = el.getAttribute("class") || "";
+          // check if this element visually represents a radio/checkbox
+          if (/\b(radio|checkbox|tick|check|option)\b/i.test(cls)) {
+            const inputSibling = Array.from(
+              parent.querySelectorAll("input[type='radio'], input[type='checkbox']")
+            ).find((inp) => {
+              const hidden = inp.getAttribute("aria-hidden") === "true" ||
+                            inp.type === "hidden" ||
+                            inp.style.display === "none" ||
+                            inp.style.visibility === "hidden";
+              return !hidden; // ✅ ignore hidden or aria-hidden inputs
+            });
+
+            if (inputSibling) {
+              const type = inputSibling.getAttribute("type");
+              const val = inputSibling.getAttribute("value");
+              const name = inputSibling.getAttribute("name");
+              const id = inputSibling.getAttribute("id");
+
+              // Optionally include ancestor context if stable
+              const ancInfo = SmartXpathCore.structural.findStableAncestor(el, 6);
+              const basePrefix = ancInfo?.xpath ? `${ancInfo.xpath}//` : "";
+
+              if (id && !looksDynamic(id)) {
+                const xp = `${basePrefix}//*[@id=${q(id)}]/../${tag}`;
+                if (uniquelyLocate(xp, el, rootDoc)) return { node: inputSibling, xpath: xp };
+              }
+
+              if (name && val) {
+                const xp = `${basePrefix}input[@type=${q(type)} and @name=${q(name)} and @value=${q(val)}]/../${tag}`;
+                if (uniquelyLocate(xp, el, rootDoc)) return { node: inputSibling, xpath: xp };
+              }
+
+              if (name) {
+                const xp = `${basePrefix}input[@type=${q(type)} and @name=${q(name)}]/../${tag}`;
+                if (uniquelyLocate(xp, el, rootDoc)) return { node: inputSibling, xpath: xp };
+              }
+            }
+          }
+        } catch (e) {
+          console.warn("[Locator] Non-text sibling relation check failed:", e);
+        }
+
+
         // ✅ 2) Use type + name + value for input
         if (tag === "input" && name && value && !looksDynamic(name) && !looksDynamic(value)) {
           const xp = `//input[@type=${q(type)} and @name=${q(name)} and @value=${q(value)}]`;
