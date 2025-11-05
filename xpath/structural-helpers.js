@@ -47,7 +47,7 @@ function findStableAncestor(el, maxUp = 8, doc) {
   return null;
 }
 
-function findStableRelation(el, maxDepth = 3, doc) {
+function findStableRelation(el, maxDepth = 6, doc) {
   const { q, normalizeText, looksDynamic, isMeaningfulText } = SmartXpathCore.helpers;
   const { classTokenPred, uniquelyLocate, getXPathRoot } = SmartXpathCore.xpathUtils;
   const rootDoc = getXPathRoot(el, doc);
