@@ -279,7 +279,7 @@ try {
         // ✅ 6) Label-based relationship (for accessibility UIs)
         const label = el.id ? doc.querySelector(`label[for="${el.id}"]`) : el.closest('label');
         if (label) {
-          const labelText = normalizeText(label.textContent || "").replace(/\(\s*\d+\s*\)/g, "").trim();
+          const labelText = cleanNormalizedText(label.textContent || "");
           if (isMeaningfulText(labelText)) {
             const xp = `//label[normalize-space(.)=${q(labelText)}]//*[contains(@class, 'radio') or contains(@class, 'checkbox') or @role='radio' or @role='checkbox']`;
             if (uniquelyLocate(xp, el, doc)) return xp;
@@ -452,7 +452,7 @@ try {
           if (el.id) {
             labelNode = root.querySelector(`label[for="${el.id}"]`);
             if (labelNode) {
-              labelText = normalizeText(
+              labelText = cleanNormalizedText(
                 Array.from(labelNode.childNodes)
                   .filter((n) => n.nodeType === Node.TEXT_NODE)
                   .map((n) => n.nodeValue)
@@ -466,7 +466,7 @@ try {
             const wrap = el.closest && el.closest("label");
             if (wrap) {
               labelNode = wrap;
-              labelText = normalizeText(
+              labelText = cleanNormalizedText(
                 Array.from(wrap.childNodes)
                   .filter((n) => n.nodeType === Node.TEXT_NODE)
                   .map((n) => n.nodeValue)
@@ -481,7 +481,7 @@ try {
             for (let depth = 0; node && depth < 3 && !labelNode; depth++, node = node.parentElement) {
               const labels = node.querySelectorAll("label");
               for (const l of labels) {
-                const txt = normalizeText(
+                const txt = cleanNormalizedText(
                   Array.from(l.childNodes)
                     .filter((n) => n.nodeType === Node.TEXT_NODE)
                     .map((n) => n.nodeValue)
@@ -667,7 +667,7 @@ try {
       if (!xpath || !el) return xpath;
 
       const tag = el.tagName ? el.tagName.toLowerCase() : "*";
-      const text = (el.textContent || "").trim();
+      const text = cleanNormalizedText(el.textContent || "");
       const shortText = text.slice(0, Math.min(40, text.length));
 
       // 1️⃣ Simplify "class + text" → try text only (kept for text-aware calls)
