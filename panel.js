@@ -84,6 +84,10 @@ function createBox({ title, content, isPOM = false, listContent = null }) {
 
   const pre = document.createElement("pre");
   pre.textContent = content || "";
+  pre.style.fontSize = "12px"; // 🔹 reduced font size for compact layout
+  pre.style.lineHeight = "1.3";
+  pre.style.whiteSpace = "pre-wrap";
+  pre.style.wordBreak = "break-word";
   box.appendChild(pre);
 
   // === Copy Button ===
@@ -130,6 +134,11 @@ function renderGroup(group) {
   }));
 
   container.appendChild(createBox({
+    title: "Unique XPath (No Text)",
+    content: group.xpathUniqueNoText || ""
+  }));
+
+  container.appendChild(createBox({
     title: "Indexed XPath",
     content: group.xpathIndexed || ""
   }));
@@ -143,6 +152,12 @@ function renderGroup(group) {
   container.appendChild(createBox({
     title: "POM (Unique XPath)",
     content: group.pomUniqueSnippet || "",
+    isPOM: true
+  }));
+
+  container.appendChild(createBox({
+    title: "POM (Unique XPath - No Text)",
+    content: group.pomUniqueNoTextSnippet || "",
     isPOM: true
   }));
 
@@ -356,8 +371,6 @@ ${escaped.trim()}
   const url = URL.createObjectURL(blob);
   window.open(url, "_blank", "width=700,height=600");
 };
-
-
 
 // ✅ Clear List
 document.getElementById("clearListBtn").onclick = () => {

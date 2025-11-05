@@ -32,7 +32,7 @@ window.LocatorUI = (function () {
 
   async function onClick(e) {
     if (!window.__locatorActive) return;
-    if (e.altKey) return; // let real clicks pass through
+    // if (e.altKey) return; // let real clicks pass through
 
     e.preventDefault();
     e.stopPropagation();
@@ -46,15 +46,11 @@ window.LocatorUI = (function () {
         ? window.LocatorBuilder.buildPOM(el, pageName)
         : null;
 
-      if (!group || !group.xpathRaw) {
+      if (!group || !group.xpathUnique) {
         showToast("Failed to build locator", true);
         return;
       }
 
-      // ✅ Keep parity with your old flow
-      window.__locatorList.push(group.xpathSnippet);
-
-      // ✅ Send the group to side panel for rendering
       chrome.runtime.sendMessage({
         type: "locatorCapturedGroup",
         group
@@ -76,7 +72,6 @@ window.LocatorUI = (function () {
 function unhighlightElement() {
   if (window.LocatorOverlay) window.LocatorOverlay.hide();
 }
-
 
   // === Toast notifications ===
 function showToast(message, isError = false) {

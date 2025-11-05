@@ -3,11 +3,12 @@ window.LocatorBuilder = (function () {
   function buildPOM(el, pageName = null) {
     if (!el) return null;
 
-    // --- Get all XPath variants from SmartXpathBuilder ---
-    const result = SmartXpathBuilder.getXPathVariants(el, document);
+    // --- Get all XPath variants from SmartXpathCore ---
+    const result = SmartXpathCore.variants.getXPathVariants(el, document);
 
-    // Logs for debug
+    // 🔹 Debug logs
     console.log("[LocatorBuilder] Unique XPath:", result.unique);
+    console.log("[LocatorBuilder] Unique (NoText) XPath:", result.uniqueNoText);
     console.log("[LocatorBuilder] Indexed XPath:", result.indexed);
     console.log("[LocatorBuilder] List XPath:", result.list);
 
@@ -21,12 +22,17 @@ window.LocatorBuilder = (function () {
 
     // --- Prepare final values ---
     const uniqueXpath = result.unique || "";
+    const uniqueNoTextXpath = result.uniqueNoText || "";
     const indexedXpath = result.indexed || "";
     const listXpath = result.list || "";
 
     // --- Build POM snippets ---
     const uniqueSnippet = uniqueXpath
       ? `@FindBy(xpath = "${uniqueXpath}")\nprivate WebElement ${varName};`
+      : "";
+
+    const uniqueNoTextSnippet = uniqueNoTextXpath
+      ? `@FindBy(xpath = "${uniqueNoTextXpath}")\nprivate WebElement ${varName}NoText;`
       : "";
 
     const indexedSnippet = indexedXpath
@@ -37,15 +43,17 @@ window.LocatorBuilder = (function () {
       ? `@FindBy(xpath = "${listXpath}")\nprivate List<WebElement> ${varName}List;`
       : "";
 
-    // --- Return all three variants and snippets ---
+    // --- Return all 4 variants + POM snippets ---
     return {
-      // raw xpaths
+      // raw XPaths
       xpathUnique: uniqueXpath,
+      xpathUniqueNoText: uniqueNoTextXpath,
       xpathIndexed: indexedXpath,
       xpathList: listXpath,
 
-      // pom snippets
+      // POM snippets
       pomUniqueSnippet: uniqueSnippet,
+      pomUniqueNoTextSnippet: uniqueNoTextSnippet,
       pomIndexedSnippet: indexedSnippet,
       pomListSnippet: listSnippet,
 

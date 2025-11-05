@@ -1,5 +1,4 @@
 (function () {
-  // Prevent double registration
   if (window.__locatorToolInitialized) return;
   window.__locatorToolInitialized = true;
 

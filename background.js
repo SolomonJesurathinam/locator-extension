@@ -7,7 +7,6 @@ chrome.action.onClicked.addListener(async (tab) => {
   });
 });
 
-
 // ===== Detect when the side panel closes using port disconnect =====
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name === "locatorPanel") {
