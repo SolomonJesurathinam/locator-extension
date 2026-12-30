@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Locator Tool",
-  "version": "2.0",
-  "description": "Locator Helper with full UI in the Chrome side panel.",
+  "version": "3.0",
+  "description": "Multi-framework Locator Helper (Playwright, Selenium, Cypress, Smart CSS & XPath) in the Chrome Side Panel.",
   "permissions": ["activeTab", "scripting", "sidePanel", "clipboardWrite"],
   "background": { "service_worker": "background.js" },
   "action": {
@@ -18,6 +18,7 @@
     {
       "resources": [
         "utils.js",
+        "SmartCssBuilder.js",
         "locatorBuilder.js",
         "overlay.js",
         "ui.js",

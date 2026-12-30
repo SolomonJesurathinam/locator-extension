@@ -2,18 +2,19 @@
 <html>
 <head>
   <meta charset="utf-8" />
-  <title>Locator Tool</title>
+  <title>Locator Tool v3</title>
   <style>
-    :root { 
-      --bg:#0f1115; 
-      --panel:#1a1d22; 
-      --text:#e0e0e0; 
-      --muted:#999; 
-      --border:#333; 
+    :root {
+      --bg:#0f1115;
+      --panel:#1a1d22;
+      --text:#e0e0e0;
+      --muted:#999;
+      --border:#333;
       --green:#3fff68;
       --red:#ff4c4c;
       --blue:#38aaff;
       --yellow:#ffd633;
+      --violet:#a78bfa;
     }
     * { box-sizing: border-box; }
     body {
@@ -24,52 +25,72 @@
       background: var(--panel); border: 1px solid var(--border);
       border-radius: 10px; padding: 14px; box-shadow: 0 6px 20px rgba(0,0,0,.4);
     }
-    .title {
-      color: var(--blue); font-weight: 800; font-size: 20px; margin: 0 0 12px;
+    .header-row {
+      display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px;
     }
-    .controls { display:flex; gap:8px; flex-wrap: wrap; margin: 8px 0 12px; }
-    .btn { 
-      border: none; padding: 6px 11px; border-radius: 6px; cursor: pointer; 
+    .title {
+      color: var(--blue); font-weight: 800; font-size: 19px; margin: 0;
+    }
+    .ver {
+      font-size: 11px; color: var(--violet); border: 1px solid #3f3f46;
+      border-radius: 999px; padding: 2px 8px;
+    }
+    .controls { display:flex; gap:6px; flex-wrap: wrap; margin: 8px 0 10px; }
+    .btn {
+      border: none; padding: 6px 10px; border-radius: 6px; cursor: pointer;
       font-weight: 600; font-size: 12px; transition: opacity .2s ease;
     }
-    .btn:hover { opacity: 0.8; }
-    .g { background: var(--green); color:#000; } 
+    .btn:hover { opacity: 0.85; }
+    .g { background: var(--green); color:#000; }
     .r { background: var(--red); color:#fff; }
-    .b { background: var(--blue); color:#fff; } 
+    .b { background: var(--blue); color:#fff; }
     .y { background: var(--yellow); color:#000; }
-    .q { background:#555; color:#fff; }
+    .v { background: var(--violet); color:#000; }
 
-    .hint { color: var(--muted); font-size: 12px; margin: 6px 0 10px; line-height: 1.4; }
+    .tabs { display: flex; gap: 6px; margin: 0 0 10px; flex-wrap: wrap; }
+    .tab {
+      background: #222; color: var(--muted); border: 1px solid var(--border);
+      border-radius: 999px; padding: 4px 10px; font-size: 11px; font-weight: 700; cursor: pointer;
+    }
+    .tab.active { background: var(--blue); color: #000; border-color: var(--blue); }
+
+    .hint { color: var(--muted); font-size: 11.5px; margin: 6px 0 10px; line-height: 1.4; }
     kbd {
-      background:#222; color: var(--green); border:1px solid #333; 
-      border-radius:4px; padding:2px 5px; font-size:12px; font-family:monospace;
+      background:#222; color: var(--green); border:1px solid #333;
+      border-radius:4px; padding:2px 5px; font-size:11px; font-family:monospace;
     }
 
+    .eval-row { display: flex; gap: 6px; margin-bottom: 10px; }
+    .eval-row .input { margin-bottom: 0; flex: 1; }
+    .eval-badge { font-size: 11px; margin-bottom: 10px; color: var(--muted); min-height: 16px; }
+    .score-pill {
+      display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px;
+      font-size: 10px; font-weight: 700; vertical-align: middle;
+    }
+    .score-high { background: rgba(63,255,104,.16); color: #3fff68; border: 1px solid rgba(63,255,104,.4); }
+    .score-mid { background: rgba(255,214,51,.16); color: #ffd633; border: 1px solid rgba(255,214,51,.4); }
+    .score-low { background: rgba(255,76,76,.16); color: #ff6b6b; border: 1px solid rgba(255,76,76,.4); }
     .input {
       width:100%; padding:7px 9px; border-radius:6px; border:1px solid var(--border);
       background:#222; color:var(--text); margin-bottom:10px; outline:none;
       transition: border-color .2s ease, box-shadow .2s ease;
     }
-    .input:focus {
-      border-color: var(--blue);
-      box-shadow: 0 0 4px var(--blue);
-    }
+    .input:focus { border-color: var(--blue); box-shadow: 0 0 4px var(--blue); }
 
     #list { display:block; }
     .box {
       background:#222; border:1px solid var(--border); border-radius:8px;
       padding:10px; margin-bottom:10px; position: relative;
     }
-    .box h4 { margin:0 0 8px; color:var(--blue); font-weight:600; }
+    .box h4 { margin:0 0 8px; color:var(--blue); font-weight:600; font-size: 12.5px; }
     .box pre {
       margin:0; white-space: pre-wrap; word-break: break-word;
-      line-height: 1.45;
-      max-height: 160px; overflow:auto; padding-right: 56px;
+      line-height: 1.4; max-height: 160px; overflow:auto; padding-right: 56px;
     }
     .copy {
       position:absolute; right:8px; top:8px; padding:4px 8px;
-      border:none; border-radius:6px; background:var(--blue); color:#fff; 
-      cursor:pointer; font-weight:600; font-size:12px; transition: opacity .2s ease;
+      border:none; border-radius:6px; background:var(--blue); color:#fff;
+      cursor:pointer; font-weight:600; font-size:11.5px; transition: opacity .2s ease;
     }
     .copy:hover { opacity:0.85; }
     .toast {
@@ -82,26 +103,44 @@
 </head>
 <body>
   <div class="card">
-    <h2 class="title">Locator Helper</h2>
+    <div class="header-row">
+      <h2 class="title">Locator Helper</h2>
+      <span class="ver">v3.0</span>
+    </div>
 
     <div class="controls">
       <button id="startBtn" class="btn g">Start</button>
       <button id="clearBtn" class="btn r">Clear</button>
       <button id="showListBtn" class="btn b">Show List</button>
+      <button id="exportPomBtn" class="btn v">Export POM</button>
       <button id="clearListBtn" class="btn r">Clear List</button>
     </div>
 
-    <div class="hint">
-      💡 Hold <kbd>`</kbd> (Backtick) while clicking to perform a real page click (won’t capture).
+    <div class="tabs" id="frameworkTabs">
+      <button class="tab active" data-fw="all">All</button>
+      <button class="tab" data-fw="playwright">Playwright</button>
+      <button class="tab" data-fw="selenium">Selenium</button>
+      <button class="tab" data-fw="cypress">Cypress</button>
     </div>
 
-    <input id="pageName" class="input" placeholder="Optional: Enter Page Name" />
+    <div class="hint">
+      Hold <kbd>`</kbd> (Backtick) while clicking to perform a real page click (won't capture).
+    </div>
+
+    <input id="pageName" class="input" placeholder="Optional: Enter Page Name (e.g. LoginPage)" />
+
+    <div class="eval-row">
+      <input id="evalInput" class="input" placeholder="Test any CSS or //XPath live on page..." />
+      <button id="evalBtn" class="btn b">Test</button>
+    </div>
+    <div id="evalResult" class="eval-badge"></div>
 
     <div id="list"></div>
   </div>
 
   <div id="toast" class="toast"></div>
 
+  <script src="locatorBuilder.js"></script>
   <script src="panel.js"></script>
 </body>
 </html>
